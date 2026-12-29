@@ -1,0 +1,31 @@
+name: RR AI foundation tests
+on:
+  push:
+    branches: ['feature/rozumni-rechi-ai-secure']
+  pull_request:
+    paths: ['rr_ai/**','wordpress/rr-ai-proxy.php','tests/test_rr*.py','.github/workflows/rr-ai-tests.yml']
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: rr_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      RR_TEST_DATABASE_URL: postgresql://postgres:test-only-password@localhost:5432/rr_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r rr_ai/requirements.txt
+      - run: python -m unittest discover -s tests -p "test_rr*.py" -v
+      - run: python -m compileall -q rr_ai
+      - run: php -l wordpress/rr-ai-proxy.php
