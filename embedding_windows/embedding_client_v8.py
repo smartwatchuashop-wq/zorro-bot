@@ -1,6 +1,7 @@
 """Gemini embedding protocol shared by the offline indexer and the future server."""
 import json
 import math
+import re
 import urllib.error
 import urllib.request
 
@@ -36,6 +37,37 @@ def vector_literal(values):
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
+
+def normalize_api_key(value):
+    # Authorization keys introduced in 2026 use the AQ. prefix. Do not
+    # assume the legacy AIza-only character set; never send another service's URL.
+    value=value.strip()
+    if len(value)>=2 and value[0] in ("'",'"') and value[-1]==value[0]:
+        value=value[1:-1].strip()
+    if not re.fullmatch(r"(?:AIza|AQ\.)[A-Za-z0-9_.~+/=-]{16,509}", value):
+        raise ValueError("Копіюйте повний ключ Gemini (AIza або AQ.), не адресу Neon.")
+    return value
+
+def verify_api_key(api_key):
+    # Read model metadata only; no generation or embedding charge.
+    key=normalize_api_key(api_key)
+    req=urllib.request.Request(ENDPOINT.removesuffix(":embedContent"),
+        headers={"x-goog-api-key":key},method="GET")
+    opener=urllib.request.build_opener(NoRedirect)
+    try:
+        with opener.open(req,timeout=25) as resp:
+            result=json.loads(resp.read(250000))
+        if result.get("name")!="models/"+MODEL:
+            raise EmbeddingError("Gemini model metadata mismatch")
+        if "embedContent" not in result.get("supportedGenerationMethods",[]):
+            raise EmbeddingError("Gemini model does not report embedContent")
+    except urllib.error.HTTPError as e:
+        raise EmbeddingError("Gemini HTTP "+str(e.code)) from None
+    except (urllib.error.URLError,TimeoutError,OSError):
+        raise EmbeddingError("Gemini network error") from None
+    except (ValueError,TypeError):
+        raise EmbeddingError("Gemini invalid model metadata") from None
+    return key
 
 def embed(api_key, text, *, title=None):
     req = urllib.request.Request(ENDPOINT, data=json.dumps(payload(text, title=title), ensure_ascii=False).encode(),
