@@ -26,6 +26,23 @@ class ProtocolTests(unittest.TestCase):
         self.assertIn("pooler",idx.check_dsn(pooled,owner=True).hostname)
         for invalid in ("",base.replace("secret","********"),base.replace(idx.HOST,"evil.example")):
             with self.assertRaises(idx.SetupInputError):idx.check_dsn(invalid,owner=True)
+    def test_key_formats(self):
+        old="AIza"+"a"*35
+        new="AQ."+"a"*46+"-_."
+        self.assertEqual(e.normalize_api_key(new),new)
+        self.assertEqual(e.normalize_api_key(old),old)
+        self.assertEqual(e.normalize_api_key('"'+new+'"'),new)
+        for v in ("postgresql://example.invalid/consultant","", "AQ.bad", "AQ."+("a"*25)+"\r\nX: 1"):
+            with self.assertRaises(ValueError):e.normalize_api_key(v)
+    def test_key_preflight(self):
+        import io,json
+        key="AQ."+"a"*50
+        with patch('embedding_client_v8.urllib.request.build_opener') as maker:
+            maker.return_value.open.return_value=io.BytesIO(json.dumps({"name":"models/"+e.MODEL,"supportedGenerationMethods":["embedContent"]}).encode())
+            self.assertEqual(e.verify_api_key(key),key)
+            req=maker.return_value.open.call_args.args[0]
+            self.assertEqual(req.get_method(),"GET")
+            self.assertEqual(req.get_header("X-goog-api-key"),key)
     def test_hash(self):
         self.assertEqual(idx.digest('abc'),hashlib.sha256(b'abc').hexdigest())
     def test_sql_guards(self):
