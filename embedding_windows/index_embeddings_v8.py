@@ -32,24 +32,51 @@ WRITE = """INSERT INTO public.product_search(site_id,embedding_model,document,co
  document=EXCLUDED.document,content_hash=EXCLUDED.content_hash,embedding=EXCLUDED.embedding,updated_at=now()
  WHERE product_search.content_hash IS DISTINCT FROM EXCLUDED.content_hash"""
 
+def normalize_owner(dsn):
+    # Accept the ordinary copied Neon URL or the psql snippet without running it.
+    dsn=dsn.strip()
+    m=re.fullmatch(r"psql\s+(['\"])(postgres(?:ql)?://[^\r\n]+)\1",dsn)
+    if m: dsn=m.group(2)
+    elif dsn[:1] in ("'",'"') and dsn[-1:]==dsn[:1]: dsn=dsn[1:-1]
+    return dsn
+
+class SetupInputError(ValueError):
+    """Only fixed, safe instructions; never include the submitted credential."""
+
 def check_dsn(dsn, owner=False):
-    u = urlsplit(dsn)
-    if (u.scheme not in ("postgresql","postgres") or u.hostname != HOST or u.path != "/" + DBNAME
-            or u.port not in (None,5432) or not u.password or u.fragment):
-        raise ValueError("Wrong Neon project. In Connect, turn off Connection pooling.")
+    if owner: dsn=normalize_owner(dsn)
+    try:
+        u=urlsplit(dsn)
+        port=u.port
+        host=u.hostname
+    except ValueError:
+        raise SetupInputError("Неправильний формат адреси Neon. Натисніть Copy snippet.") from None
+    # A pooled URL for this exact endpoint can safely use the direct host:
+    # the credentials/database are identical, and connect() always uses HOST.
+    pool_host=HOST.replace("ep-cool-credit-bgzt7cqc.","ep-cool-credit-bgzt7cqc-pooler.",1)
+    if not dsn:
+        raise SetupInputError("Адреса порожня. Спочатку скопіюйте її у Neon.")
+    if host not in ({HOST,pool_host} if owner else {HOST}) or u.path != "/"+DBNAME:
+        raise SetupInputError("Потрібна адреса проєкту rozumni-rechi-ai, база consultant.")
+    if not u.password or set(u.password)=={"*"}:
+        raise SetupInputError("У скопійованій адресі немає справжнього пароля. Використайте Copy snippet.")
+    if (u.scheme not in ("postgresql","postgres") or host not in ({HOST,pool_host} if owner else {HOST}) or u.path != "/" + DBNAME
+            or port not in (None,5432) or not u.password or u.fragment):
+        raise SetupInputError("Неправильний формат адреси Neon.")
     if owner and u.username != "consultant_owner":
-        raise ValueError("Setup needs consultant_owner")
+        raise SetupInputError("У Neon виберіть роль consultant_owner.")
     if not owner and not re.fullmatch(ROLE_PREFIX + r"[a-f0-9]{12}", u.username or ""):
         raise ValueError("Use the dedicated indexer account")
     return u
 
 def connect(dsn, owner=False):
     import psycopg
+    import certifi
     from urllib.parse import unquote
     u=check_dsn(dsn,owner)
     # Reconstruct fixed settings, ignoring URL query parameters (e.g. sslmode).
     return psycopg.connect(host=HOST,port=5432,dbname=DBNAME,user=unquote(u.username),
-        password=unquote(u.password),sslmode="verify-full",sslrootcert="system",
+        password=unquote(u.password),sslmode="verify-full",sslrootcert=certifi.where(),
         connect_timeout=15,autocommit=True,application_name="rr_embeddings_v8")
 
 def vault():
@@ -57,6 +84,45 @@ def vault():
         raise RuntimeError("Windows Credential Manager is required")
     from keyring.backends.Windows import WinVaultKeyring
     return WinVaultKeyring()
+
+def prompt_secret(title, label):
+    import tkinter as tk
+    from tkinter import messagebox
+    root=tk.Tk()
+    root.title(title)
+    root.resizable(False,False)
+    root.attributes("-topmost", True)
+    frame=tk.Frame(root,padx=24,pady=20)
+    frame.pack()
+    tk.Label(frame,text=label,wraplength=480,justify="left",font=("Segoe UI",11)).pack(anchor="w",pady=(0,12))
+    entry=tk.Entry(frame,width=64,show="•",font=("Segoe UI",11))
+    entry.pack(fill="x")
+    result=[None]
+    def paste():
+        try:
+            entry.delete(0,"end")
+            entry.insert(0,root.clipboard_get().strip())
+        except tk.TclError:
+            messagebox.showerror("Буфер обміну","Спочатку скопіюйте потрібні дані.",parent=root)
+    def accept(event=None):
+        value=entry.get().strip()
+        if not value:
+            messagebox.showerror("Порожнє поле","Вставте скопійовані дані.",parent=root);return
+        result[0]=value
+        entry.delete(0,"end")
+        root.destroy()
+    buttons=tk.Frame(frame);buttons.pack(fill="x",pady=(14,0))
+    tk.Button(buttons,text="Вставити з буфера",command=paste,padx=10,pady=5).pack(side="left")
+    tk.Button(buttons,text="Далі",command=accept,padx=18,pady=5).pack(side="right")
+    root.bind("<Return>",accept)
+    root.update_idletasks()
+    x=(root.winfo_screenwidth()-root.winfo_reqwidth())//2
+    y=(root.winfo_screenheight()-root.winfo_reqheight())//2
+    root.geometry(f"+{x}+{y}")
+    entry.focus_force()
+    root.mainloop()
+    if result[0] is None:raise KeyboardInterrupt
+    return result[0]
 
 def setup():
     from psycopg import sql
@@ -66,11 +132,11 @@ def setup():
         print("Already configured. Choose Status or Index."); return
     print("Open Neon -> rozumni-rechi-ai -> Connect, database consultant, consultant_owner.")
     print("Turn OFF connection pooling. Copy the connection URL. It is not sent to this chat.")
-    owner=getpass.getpass("Neon owner connection URL (hidden): ").strip()
+    owner=prompt_secret("Підключення до Neon","У Neon натисніть Copy snippet. Потім натисніть «Вставити з буфера» нижче. Адреса залишиться прихованою.")
     check_dsn(owner,owner=True)
-    key=getpass.getpass("Gemini API key (hidden): ").strip()
+    key=prompt_secret("Ключ Gemini","Скопіюйте ваш Gemini API key, натисніть «Вставити з буфера», потім «Далі». Ключ не надсилається в чат.")
     if not re.fullmatch(r"[A-Za-z0-9_-]{20,150}",key):
-        raise ValueError("Invalid API key format")
+        raise SetupInputError("Неправильний формат API-ключа Gemini.")
     # If vault is unavailable, fail before creating a database account.
     v.set_password(SERVICE,"gemini",key)
     role=ROLE_PREFIX+secrets.token_hex(6)
@@ -154,6 +220,8 @@ if __name__=="__main__":
     try:main()
     except KeyboardInterrupt:
         print("\nStopped. Previously saved vectors will be reused.");sys.exit(130)
+    except SetupInputError as e:
+        print(str(e));sys.exit(1)
     except EmbeddingError as e:
         print(str(e)+". Already committed vectors are safe. Check quota/key and rerun.");sys.exit(1)
     except Exception as e:
