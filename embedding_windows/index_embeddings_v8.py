@@ -9,7 +9,7 @@ import sys
 import time
 from urllib.parse import urlsplit
 
-from embedding_client_v8 import INDEX_MODEL, embed, EmbeddingError
+from embedding_client_v8 import INDEX_MODEL, embed, EmbeddingError, normalize_api_key, verify_api_key
 
 HOST = "ep-cool-credit-bgzt7cqc.c-9.eu-central-1.aws.neon.tech"
 DBNAME = "consultant"
@@ -85,7 +85,7 @@ def vault():
     from keyring.backends.Windows import WinVaultKeyring
     return WinVaultKeyring()
 
-def prompt_secret(title, label):
+def prompt_secret(title, label, validator=None):
     import tkinter as tk
     from tkinter import messagebox
     root=tk.Tk()
@@ -108,6 +108,11 @@ def prompt_secret(title, label):
         value=entry.get().strip()
         if not value:
             messagebox.showerror("Порожнє поле","Вставте скопійовані дані.",parent=root);return
+        if validator:
+            try: value=validator(value)
+            except (ValueError, EmbeddingError) as exc:
+                messagebox.showerror("Перевірка",str(exc),parent=root)
+                entry.focus_force();return
         result[0]=value
         entry.delete(0,"end")
         root.destroy()
@@ -132,11 +137,12 @@ def setup():
         print("Already configured. Choose Status or Index."); return
     print("Open Neon -> rozumni-rechi-ai -> Connect, database consultant, consultant_owner.")
     print("Turn OFF connection pooling. Copy the connection URL. It is not sent to this chat.")
-    owner=prompt_secret("Підключення до Neon","У Neon натисніть Copy snippet. Потім натисніть «Вставити з буфера» нижче. Адреса залишиться прихованою.")
-    check_dsn(owner,owner=True)
-    key=prompt_secret("Ключ Gemini","Скопіюйте ваш Gemini API key, натисніть «Вставити з буфера», потім «Далі». Ключ не надсилається в чат.")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{20,150}",key):
-        raise SetupInputError("Неправильний формат API-ключа Gemini.")
+    def validate_owner(value):
+        check_dsn(value,owner=True)
+        return value
+    owner=prompt_secret("Підключення до Neon","У Neon натисніть Copy snippet. Потім натисніть «Вставити з буфера» нижче. Адреса залишиться прихованою.",validate_owner)
+    key=prompt_secret("Ключ Gemini","Скопіюйте повний ключ у Google AI Studio. Підтримуються старі AIza та нові AQ. ключі. «Далі» перевірить доступ до моделі без генерації ембедінгів.",verify_api_key)
+    print("Gemini API: OK (перевірено доступ до моделі, без векторизації).")
     # If vault is unavailable, fail before creating a database account.
     v.set_password(SERVICE,"gemini",key)
     role=ROLE_PREFIX+secrets.token_hex(6)
