@@ -19,6 +19,13 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(idx.check_dsn(ok).hostname,idx.HOST)
         for x in (ok.replace(idx.HOST,'evil.example'),ok.replace('/consultant','/other'),ok.replace('rr_indexer_0123456789ab','consultant_owner')):
             with self.assertRaises(ValueError):idx.check_dsn(x)
+    def test_owner_snippet_and_pooler(self):
+        base='postgresql://consultant_owner:secret@'+idx.HOST+'/consultant?sslmode=require'
+        self.assertEqual(idx.check_dsn("psql '"+base+"'",owner=True).hostname,idx.HOST)
+        pooled=base.replace("ep-cool-credit-bgzt7cqc.","ep-cool-credit-bgzt7cqc-pooler.")
+        self.assertIn("pooler",idx.check_dsn(pooled,owner=True).hostname)
+        for invalid in ("",base.replace("secret","********"),base.replace(idx.HOST,"evil.example")):
+            with self.assertRaises(idx.SetupInputError):idx.check_dsn(invalid,owner=True)
     def test_hash(self):
         self.assertEqual(idx.digest('abc'),hashlib.sha256(b'abc').hexdigest())
     def test_sql_guards(self):
