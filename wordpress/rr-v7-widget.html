@@ -1,0 +1,1704 @@
+
+
+<!-- Розумні речі AI v7: cards, clickable names, questions, 8-second invitation; iPhone mobile repair v5 preserved; GTM Custom HTML; document.write support OFF -->
+
+<script>
+window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
+</script>
+
+<style>
+#rr-v7-chat-root {
+  position: fixed;
+  bottom: 22px;
+  right: 22px;
+  z-index: 999999;
+  font-family: Arial, sans-serif;
+  color: #222;
+}
+
+#rr-v7-chat-root * {
+  box-sizing: border-box;
+}
+
+#rr-v7-chat-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: #141414;
+  color: white;
+  border: 0;
+  border-radius: 30px;
+  padding: 12px 18px;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+  box-shadow: 0 5px 20px rgba(0,0,0,.22);
+}
+
+/* Gentle invitation above Розумні речі AI button; does not open chat or the keyboard. */
+#rr-v7-chat-invite {
+  display: none;
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 12px);
+  width: 290px;
+  max-width: calc(100vw - 24px);
+  padding: 13px 38px 13px 14px;
+  border: 1px solid #e6dcef;
+  border-radius: 14px;
+  background: #fff;
+  color: #222;
+  box-shadow: 0 6px 25px rgba(0,0,0,.17);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  z-index: 3;
+}
+#rr-v7-chat-invite.rr-v7-invite-visible {
+  display: block;
+  animation: rr-v7-invite-enter .23s ease-out both;
+}
+.rr-v7-invite-headline {
+  font-size: 15px;
+  line-height: 1.4;
+  font-weight: bold;
+  margin-bottom: 4px;
+}
+.rr-v7-invite-description {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #555;
+}
+#rr-v7-chat-invite-close {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #777;
+  font-size: 23px;
+  line-height: 1;
+  cursor: pointer;
+}
+#rr-v7-chat-invite-close:hover,
+#rr-v7-chat-invite-close:focus-visible {
+  background: #f5eefb;
+}
+#rr-v7-chat-invite:focus-visible {
+  outline: 2px solid #7b2cbf;
+  outline-offset: 3px;
+}
+@keyframes rr-v7-invite-enter {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #rr-v7-chat-invite.rr-v7-invite-visible { animation: none; }
+}
+
+.rr-v7-ai-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 27px;
+  height: 27px;
+  background: linear-gradient(
+    135deg, #7b2cbf, #a855f7
+  );
+  border-radius: 50%;
+  color: white;
+}
+
+#rr-v7-chat-window {
+  display: none;
+  position: absolute;
+  right: 0;
+  bottom: 65px;
+  width: 370px;
+  height: 570px;
+  max-height: 82vh;
+  background: white;
+  border: 1px solid #e5e5e5;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 8px 35px rgba(0,0,0,.2);
+  flex-direction: column;
+}
+
+#rr-v7-chat-window.open {
+  display: flex;
+}
+
+.rr-v7-chat-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 13px;
+  background: white;
+  border-bottom: 1px solid #eee;
+}
+
+.rr-v7-chat-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+}
+
+.rr-v7-chat-subtitle {
+  font-size: 12px;
+  color: #888;
+  margin-top: 3px;
+}
+
+.rr-v7-chat-tools {
+  display: flex;
+  gap: 4px;
+}
+
+.rr-v7-chat-tools button {
+  border: 0;
+  background: transparent;
+  color: #777;
+  font-size: 19px;
+  cursor: pointer;
+  padding: 5px;
+}
+
+#rr-v7-chat-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 13px;
+  background: #f8f9fb;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  scrollbar-width: thin;
+}
+
+.rr-v7-chat-bubble {
+  max-width: 92%;
+  padding: 11px 13px;
+  border-radius: 13px;
+  font-size: 16px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rr-v7-chat-bot {
+  align-self: flex-start;
+  background: white;
+  color: #222;
+  border: 1px solid #e8e8e8;
+}
+
+.rr-v7-chat-user {
+  align-self: flex-end;
+  background: #252525;
+  color: white;
+}
+
+.rr-v7-chat-error {
+  color: #b91c1c;
+}
+
+/* Verified product names are links in assistant text, not model-generated HTML. */
+.rr-v7-chat-inline-link {
+  color: #65249e;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-weight: bold;
+}
+.rr-v7-chat-checkout-link {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 10px 14px;
+  background: #00a046;
+  color: white !important;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: bold;
+  border-radius: 7px;
+}
+
+.rr-v7-chat-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  width: 100%;
+}
+
+.rr-v7-chat-quick button {
+  background: white;
+  border: 1px solid #ddd;
+  color: #222;
+  border-radius: 17px;
+  padding: 8px 10px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.rr-v7-chat-quick button:hover {
+  border-color: #7b2cbf;
+}
+
+.rr-v7-chat-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.rr-v7-chat-card {
+  width: 100%;
+  padding: 11px;
+  background: white;
+  border: 1px solid #e6e6e6;
+  border-radius: 12px;
+}
+
+.rr-v7-chat-card-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.rr-v7-chat-card img {
+  width: 88px;
+  height: 94px;
+  object-fit: contain;
+  border-radius: 7px;
+  flex-shrink: 0;
+}
+
+.rr-v7-chat-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.rr-v7-chat-brand-name {
+  font-size: 12px;
+  font-weight: bold;
+  color: #888;
+  text-transform: uppercase;
+}
+
+.rr-v7-chat-product-name {
+  display: block;
+  margin: 5px 0;
+  color: #222;
+  text-decoration: none;
+  font-size: 16px;
+  font-weight: bold;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.rr-v7-chat-price {
+  color: #111;
+  font-size: 18px;
+  font-weight: bold;
+  margin: 7px 0;
+}
+
+.rr-v7-chat-buy {
+  display: inline-block;
+  padding: 7px 14px;
+  background: #00a046;
+  color: white !important;
+  border-radius: 7px;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: bold;
+}
+
+.rr-v7-chat-specs {
+  border-top: 1px solid #eee;
+  margin-top: 9px;
+  padding-top: 8px;
+  color: #555;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.rr-v7-chat-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 9px;
+}
+
+.rr-v7-chat-card-actions button {
+  border: 0;
+  background: transparent;
+  color: #7b2cbf;
+  padding: 3px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* Context-sensitive follow-up questions beneath each watch card. */
+.rr-v7-chat-questions {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #ededed;
+}
+.rr-v7-chat-questions-label {
+  color: #666;
+  font-size: 14px;
+  font-weight: bold;
+  margin-bottom: 9px;
+}
+.rr-v7-chat-questions-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.rr-v7-chat-question {
+  display: inline-block;
+  color: #333;
+  background: #f7f7f9;
+  border: 1px solid #e6e6eb;
+  border-radius: 20px;
+  padding: 8px 11px;
+  max-width: 100%;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.35;
+  white-space: normal;
+  text-align: left;
+  cursor: pointer;
+}
+.rr-v7-chat-question:hover,
+.rr-v7-chat-question:focus-visible {
+  border-color: #7b2cbf;
+  background: #f7f0ff;
+}
+.rr-v7-chat-more-questions {
+  border: 0;
+  background: transparent;
+  color: #7b2cbf;
+  padding: 8px 0 0;
+  font-size: 13px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.rr-v7-chat-input-area {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 12px;
+  border-top: 1px solid #eee;
+  background: white;
+}
+
+#rr-v7-chat-input {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid #ddd;
+  border-radius: 22px;
+  outline: none;
+  font-size: 16px;
+}
+
+#rr-v7-chat-input:focus {
+  border-color: #7b2cbf;
+}
+
+#rr-v7-chat-send {
+  flex-shrink: 0;
+  width: 39px;
+  height: 39px;
+  border: 0;
+  border-radius: 50%;
+  background: #141414;
+  color: white;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+#rr-v7-chat-send:disabled {
+  opacity: .5;
+  cursor: wait;
+}
+
+#rr-v7-chat-loading {
+  display: none;
+  padding: 9px 14px;
+  background: white;
+  color: #777;
+  font-size: 12px;
+}
+
+#rr-v7-chat-callback {
+  display: none;
+  padding: 10px;
+  gap: 8px;
+  background: #f1f8f2;
+  border-bottom: 1px solid #ddd;
+}
+
+#rr-v7-chat-phone {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #ccc;
+  padding: 8px;
+  border-radius: 7px;
+}
+
+#rr-v7-chat-call-send {
+  border: 0;
+  border-radius: 7px;
+  background: #00a046;
+  color: white;
+  padding: 8px 11px;
+  cursor: pointer;
+}
+
+@media (max-width: 480px) {
+  #rr-v7-chat-root {
+    bottom: 12px;
+    right: 12px;
+  }
+
+  #rr-v7-chat-window {
+    position: fixed;
+    left: 8px;
+    top: 8px;
+    right: auto;
+    bottom: auto;
+    width: calc(100% - 16px);
+    height: calc(100dvh - 16px);
+    max-height: none;
+    border-radius: 14px;
+  }
+
+  #rr-v7-chat-input,
+  #rr-v7-chat-phone {
+    font-size: 16px;
+  }
+
+  #rr-v7-chat-root.rr-v7-mobile-open #rr-v7-chat-toggle {
+    display: none;
+  }
+
+  #rr-v7-chat-messages {
+    overscroll-behavior: contain;
+    overflow-anchor: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .rr-v7-chat-card img {
+    width: 78px;
+    height: 84px;
+  }
+}
+</style>
+
+<!-- HTML ВІДЖЕТА -->
+
+<div id="rr-v7-chat-root">
+
+  <!-- One-time-per-tab invitation after 8 seconds of browsing. -->
+  <div id="rr-v7-chat-invite" role="button" tabindex="0"
+       aria-label="Відкрити консультацію Розумні речі AI">
+    <div class="rr-v7-invite-headline">Допомогти підібрати товар?</div>
+    <div class="rr-v7-invite-description">Підберу модель під ваш бюджет і побажання.</div>
+    <button type="button" id="rr-v7-chat-invite-close"
+            aria-label="Закрити підказку">×</button>
+  </div>
+
+  <button id="rr-v7-chat-toggle" type="button">
+    <span class="rr-v7-ai-logo">✦</span>
+    Розумні речі AI
+  </button>
+
+  <div id="rr-v7-chat-window">
+
+    <div class="rr-v7-chat-header">
+
+      <div class="rr-v7-chat-brand">
+        <span class="rr-v7-ai-logo">✦</span>
+        <div>
+          <strong>Розумні речі AI</strong>
+          <div class="rr-v7-chat-subtitle">
+            Ваш консультант магазину
+          </div>
+        </div>
+      </div>
+
+      <div class="rr-v7-chat-tools">
+
+        <button id="rr-v7-chat-call"
+                type="button"
+                title="Замовити дзвінок">
+          ☎
+        </button>
+
+        <button id="rr-v7-chat-reset"
+                type="button"
+                title="Очистити чат">
+          ↺
+        </button>
+
+        <button id="rr-v7-chat-close"
+                type="button"
+                title="Закрити чат">
+          ✕
+        </button>
+
+      </div>
+    </div>
+
+    <div id="rr-v7-chat-callback">
+
+      <input id="rr-v7-chat-phone"
+             type="tel"
+             placeholder="Ваш номер телефону" autocomplete="tel">
+      <label style="font-size:12px;display:flex;align-items:center;gap:4px;">
+        <input type="checkbox" id="rr-v7-chat-consent"> Згоден передати номер менеджеру магазину для дзвінка
+      </label>
+
+      <button id="rr-v7-chat-call-send"
+              type="button">
+        Замовити
+      </button>
+
+    </div>
+
+    <div id="rr-v7-chat-messages"></div>
+
+    <div id="rr-v7-chat-loading">
+      ✦ Підбираю товари...
+    </div>
+
+    <div class="rr-v7-chat-input-area">
+
+      <input id="rr-v7-chat-input"
+             type="text"
+             maxlength="2000"
+             placeholder="Який товар шукаєте?">
+
+      <button id="rr-v7-chat-send"
+              type="button"
+              aria-label="Надіслати">
+        ➤
+      </button>
+
+    </div>
+
+  </div>
+</div>
+
+<!-- JAVASCRIPT ДЛЯ GOOGLE TAG MANAGER (ES5) -->
+
+<script>
+(function () {
+  'use strict';
+
+  var API = String(
+    window.RR_V7_API_BASE || ''
+  ).replace(/\/+$/, '');
+
+  var root = document.getElementById('rr-v7-chat-root');
+
+  if (!root) return;
+
+  if (root.getAttribute('data-initialized') === '1') {
+    return;
+  }
+
+  root.setAttribute('data-initialized', '1');
+
+  var toggle = document.getElementById('rr-v7-chat-toggle');
+  var chatWindow = document.getElementById('rr-v7-chat-window');
+  var close = document.getElementById('rr-v7-chat-close');
+  var reset = document.getElementById('rr-v7-chat-reset');
+  var messages = document.getElementById('rr-v7-chat-messages');
+  var input = document.getElementById('rr-v7-chat-input');
+  var sendButton = document.getElementById('rr-v7-chat-send');
+  var loading = document.getElementById('rr-v7-chat-loading');
+
+  var callButton = document.getElementById('rr-v7-chat-call');
+  var callback = document.getElementById('rr-v7-chat-callback');
+  var phoneInput = document.getElementById('rr-v7-chat-phone');
+  var callbackConsent = document.getElementById('rr-v7-chat-consent');
+  if (window.RR_V7_CALLBACK_ENABLED !== true) callButton.style.display = 'none';
+  var callSend = document.getElementById('rr-v7-chat-call-send');
+
+  var invite = document.getElementById('rr-v7-chat-invite');
+  var inviteClose = document.getElementById('rr-v7-chat-invite-close');
+  var INVITE_KEY = 'rr_v7_invite_seen_v1';
+  var inviteSeen = false;
+
+  function rememberInvite() {
+    inviteSeen = true;
+    try { window.sessionStorage.setItem(INVITE_KEY, '1'); } catch (ignore) {}
+  }
+
+  function hideInvite() {
+    if (invite) invite.classList.remove('rr-v7-invite-visible');
+  }
+
+  function openFromInvite() {
+    rememberInvite();
+    hideInvite();
+    if (!chatWindow.classList.contains('open')) toggle.click();
+    // Never focus the input here: iPhone Safari should not open a keyboard.
+  }
+
+  try { inviteSeen = window.sessionStorage.getItem(INVITE_KEY) === '1'; }
+  catch (ignore) { inviteSeen = false; }
+
+  if (invite && inviteClose) {
+    invite.addEventListener('click', function (event) {
+      if (event.target === inviteClose) return;
+      openFromInvite();
+    });
+    invite.addEventListener('keydown', function (event) {
+      if (event.target !== invite) return;
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        openFromInvite();
+      }
+    });
+    inviteClose.addEventListener('click', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      rememberInvite();
+      hideInvite();
+    });
+  }
+
+  var STORAGE_KEY = 'rr_v7_real_chat';
+
+  var state = {
+    filters: {},
+    product_ids: []
+  };
+
+  var history = [];
+  var busy = false;
+  var currentProduct = null;
+
+  // Визначаємо товар, відкритий на сторінці.
+
+  var productArea = document.querySelector(
+    'body.single-product .product, body.single-product .woocommerce-product-gallery'
+  );
+
+  if (productArea) {
+    var title = document.querySelector(
+      'body.single-product h1.product_title, body.single-product h1.entry-title'
+    );
+
+    if (title) {
+      currentProduct = title.textContent.replace(
+        /^\s+|\s+$/g, ''
+      );
+    }
+  }
+
+  if (currentProduct && invite) {
+    var inviteTitle = invite.querySelector('.rr-v7-invite-headline');
+    var inviteDescription = invite.querySelector('.rr-v7-invite-description');
+    if (inviteTitle) inviteTitle.textContent = 'Є запитання про цей товар?';
+    if (inviteDescription) inviteDescription.textContent = 'Поясню характеристики та допоможу з вибором.';
+  }
+
+  // СТВОРЕННЯ HTML-ЕЛЕМЕНТІВ
+
+  function create(tag, className, text) {
+    var node = document.createElement(tag);
+
+    if (className) {
+      node.className = className;
+    }
+
+    if (text !== undefined) {
+      node.textContent = String(text);
+    }
+
+    return node;
+  }
+
+  function scrollDown() {
+    messages.scrollTop = messages.scrollHeight;
+  }
+
+  // Розміщує початок нової відповіді біля верху області чату.
+  // Не прокручує всю сторінку магазину.
+  function showAnswerStart(bubble) {
+    function positionAnswer() {
+      if (!chatWindow.classList.contains('open') || !bubble) return;
+      var area = messages.getBoundingClientRect();
+      var item = bubble.getBoundingClientRect();
+      messages.scrollTop += item.top - area.top - 6;
+    }
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(function () {
+        positionAnswer();
+        window.requestAnimationFrame(positionAnswer);
+      });
+    } else {
+      positionAnswer();
+    }
+  }
+
+  function isMobileChat() {
+    return window.matchMedia ? window.matchMedia('(max-width: 480px)').matches : window.innerWidth <= 480;
+  }
+
+  // На мобільних Safari/Chrome клавіатура змінює visual viewport.
+  // Рахуємо координати від видимої області, а не від старого 78vh.
+  function sizeMobileChat() {
+    if (!isMobileChat()) {
+      chatWindow.style.top = '';
+      chatWindow.style.left = '';
+      chatWindow.style.width = '';
+      chatWindow.style.height = '';
+      return;
+    }
+    var viewport = window.visualViewport;
+    var top = viewport ? viewport.offsetTop : 0;
+    var left = viewport ? viewport.offsetLeft : 0;
+    var width = viewport ? viewport.width : window.innerWidth;
+    var height = viewport ? viewport.height : window.innerHeight;
+    var pad = 8;
+    chatWindow.style.top = Math.round(top + pad) + 'px';
+    chatWindow.style.left = Math.round(left + pad) + 'px';
+    chatWindow.style.width = Math.max(0, Math.floor(width - pad * 2)) + 'px';
+    chatWindow.style.height = Math.max(200, Math.floor(height - pad * 2)) + 'px';
+  }
+
+  function onViewportChange() {
+    if (chatWindow.classList.contains('open')) sizeMobileChat();
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', onViewportChange);
+    window.visualViewport.addEventListener('scroll', onViewportChange);
+  }
+  window.addEventListener('resize', onViewportChange);
+  window.addEventListener('orientationchange', onViewportChange);
+
+  // Accept only genuine HTTPS addresses from the Rozumni Rechi catalog.
+  // No redirects to supplier sites or AI-invented addresses.
+  function safeStoreUrl(raw) {
+    var value = String(raw || '');
+    if (!/^https:\/\//i.test(value) || value.length > 2048 || /[\x00-\x20\x7f]/.test(value)) return '';
+    var check = document.createElement('a');
+    check.href = value;
+    if (check.protocol !== 'https:' ||
+        !/^rozumni-rechi\.com\.ua$/i.test(check.hostname) ||
+        check.username || check.password ||
+        (check.port && check.port !== '443')) return '';
+    return check.href;
+  }
+
+  // Product cards from the existing API also contain catalog-verified URLs.
+  // This keeps text links working with older API responses during rollout.
+  function collectProductLinks(links, cards) {
+    var result = [];
+    var seen = {};
+    function include(entry) {
+      if (!entry || typeof entry.name !== 'string' || !safeStoreUrl(entry.url)) return;
+      var key = entry.name.toLowerCase();
+      if (seen[key]) return;
+      seen[key] = true;
+      result.push({name: entry.name, url: entry.url});
+    }
+    if (Array.isArray(links)) links.forEach(include);
+    if (Array.isArray(cards)) cards.forEach(include);
+    return result.slice(0, 20);
+  }
+
+  // Use verified catalog links from the current turn AND earlier card responses.
+  // Helpful when the user asks to describe or compare a previously shown model.
+  function knownProductLinks(links, cards) {
+    var collected = collectProductLinks(links, cards);
+    var index;
+    for (index = history.length - 1; index >= 0; index--) {
+      var turn = history[index];
+      var more = collectProductLinks(turn.product_links, turn.products);
+      var i;
+      for (i = 0; i < more.length && collected.length < 40; i++) {
+        var present = false;
+        var j;
+        for (j = 0; j < collected.length; j++) {
+          if (collected[j].name.toLowerCase() === more[i].name.toLowerCase()) {
+            present = true;
+            break;
+          }
+        }
+        if (!present) collected.push(more[i]);
+      }
+    }
+    return collected;
+  }
+
+  // Build DOM text nodes and anchors. NEVER set innerHTML from Gemini text.
+  function linkedProductText(raw, links) {
+    var value = String(raw || '');
+    var approved = [];
+    if (Array.isArray(links)) {
+      links.forEach(function (entry) {
+        if (!entry || typeof entry.name !== 'string' ||
+            entry.name.length < 5 || entry.name.length > 180) return;
+        var url = safeStoreUrl(entry.url);
+        if (!url) return;
+        approved.push({name: entry.name, lower: entry.name.toLowerCase(), url: url});
+      });
+    }
+    approved.sort(function (a, b) { return b.name.length - a.name.length; });
+    approved = approved.slice(0, 15);
+    var frag = document.createDocumentFragment();
+    var lower = value.toLowerCase();
+    var cursor = 0;
+    var parts = 0;
+    while (cursor < value.length && parts < 100) {
+      var winner = null;
+      var where = value.length;
+      approved.forEach(function (entry) {
+        var index = lower.indexOf(entry.lower, cursor);
+        if (index !== -1 && index < where) {
+          winner = entry;
+          where = index;
+        }
+      });
+      if (!winner) break;
+      if (where > cursor) frag.appendChild(document.createTextNode(value.slice(cursor, where)));
+      var a = create('a', 'rr-v7-chat-inline-link', value.slice(where, where + winner.name.length));
+      a.href = winner.url;
+      a.target = '_self';
+      a.rel = 'noopener noreferrer';
+      frag.appendChild(a);
+      cursor = where + winner.name.length;
+      parts++;
+    }
+    if (cursor < value.length) frag.appendChild(document.createTextNode(value.slice(cursor)));
+    return frag;
+  }
+
+  // Visual paragraph breaks for long, single-block bot replies only.
+  // This is presentation-only; original message is kept in conversation history.
+  function readableBotText(raw) {
+    var value = String(raw || '');
+    if (value.length < 300 || /\n/.test(value)) return value;
+    var matches = /[.!?]\s+(?=[А-ЯІЇЄҐA-Z«])/g;
+    var marker;
+    var cursor = 0;
+    var lastBreak = 0;
+    var pieces = [];
+    while ((marker = matches.exec(value)) !== null) {
+      var end = marker.index + 1;
+      if (end - lastBreak >= 170 && value.length - end >= 55) {
+        pieces.push(value.slice(cursor, end));
+        cursor = matches.lastIndex;
+        lastBreak = cursor;
+      }
+    }
+    if (!pieces.length) return value;
+    pieces.push(value.slice(cursor));
+    return pieces.join('\n\n');
+  }
+
+  function addBubble(text, user, error, productLinks, checkout) {
+    var className = 'rr-v7-chat-bubble ';
+
+    if (user) {
+      className += 'rr-v7-chat-user';
+    } else {
+      className += 'rr-v7-chat-bot';
+    }
+
+    if (error) {
+      className += ' rr-v7-chat-error';
+    }
+
+    // Keep previous text-only rendering when no link metadata is supplied.
+    if (!user && !error) text = readableBotText(text);
+    var bubble = create('div', className);
+    if (!user && !error && Array.isArray(productLinks) && productLinks.length) {
+      bubble.appendChild(linkedProductText(text, productLinks));
+    } else {
+      bubble.textContent = String(text);
+    }
+
+    // A direct visit to the verified product page. Not an API order or a cart mutation.
+    if (!user && !error && checkout && safeStoreUrl(checkout.url)) {
+      bubble.appendChild(document.createTextNode('\n'));
+      var checkoutButton = create('a', 'rr-v7-chat-checkout-link', 'Перейти до товару');
+      checkoutButton.href = safeStoreUrl(checkout.url);
+      checkoutButton.target = '_self';
+      checkoutButton.rel = 'noopener noreferrer';
+      bubble.appendChild(checkoutButton);
+    }
+
+    messages.appendChild(bubble);
+    if (user) scrollDown();
+    return bubble;
+  }
+
+  // ЗБЕРЕЖЕННЯ ІСТОРІЇ
+
+  function saveChat() {
+    try {
+      sessionStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          state: state,
+          history: history.slice(-12)
+        })
+      );
+    } catch (err) {
+      // Чат працює і без sessionStorage.
+    }
+  }
+
+  // Questions are derived from actual documented attribute labels; no claims
+  // about product quality, water suitability, or warranty are assumed.
+  function makeWatchQuestions(product) {
+    var attributes = Array.isArray(product.attributes) ? product.attributes : [];
+    var names = attributes.map(function (item) {
+      return String(item && item.name || '').toLowerCase();
+    }).join(' ');
+    var items = [];
+    function add(label, text) {
+      var i;
+      for (i = 0; i < items.length; i++) if (items[i].label === label) return;
+      items.push({label: label, text: text});
+    }
+    var n = String(product.name || 'цього товару');
+    if (/вод|water|атм|atm|^ip\d/.test(names))
+      add('Який захист від води?', 'Який підтверджений захист від води у ' + n + '? Чи можна його мочити?');
+    if (/розмір|діаметр|габарит|товщин|вага/.test(names))
+      add('Який розмір?', 'Які розміри і вага товару ' + n + ' за характеристиками?');
+    if (/ремін|браслет|матеріал/.test(names))
+      add('Який ремінець?', 'Який матеріал ремінця товару ' + n + '?');
+    if (/заряд|батаре|акумул|автоном/.test(names))
+      add('Як довго працює?', 'Яка підтверджена автономність товару ' + n + '?');
+    if (/дзвін|розмов|bluetooth|sim|сім/.test(names))
+      add('Чи можна телефонувати?', 'Чи підтримує товар ' + n + ' телефонні дзвінки?');
+    if (/механізм|кварц/.test(names))
+      add('Який механізм?', 'Який механізм у товару ' + n + '?');
+    if (/скло/.test(names))
+      add('Яке скло?', 'Яке скло у товару ' + n + '?');
+    add('У чому переваги?', 'Які переваги товару ' + n + ' можна підтвердити його характеристиками?');
+    add('Кому підійде?', 'Для кого або яких ситуацій підійде годинник ' + n + ' з огляду на підтверджені характеристики?');
+    add('З чим порівняти?', 'З якими схожими доступними моделями можна порівняти ' + n + '?');
+    return items.slice(0, 6);
+  }
+
+  function addCardQuestions(product, card) {
+    var all = makeWatchQuestions(product);
+    if (!all.length) return;
+    var section = create('div', 'rr-v7-chat-questions');
+    var title = create('div', 'rr-v7-chat-questions-label', 'Запитайте про цю модель');
+    var list = create('div', 'rr-v7-chat-questions-list');
+    section.appendChild(title);
+    section.appendChild(list);
+    function appendQuestion(question) {
+      var button = create('button', 'rr-v7-chat-question', question.label);
+      button.type = 'button';
+      button.title = 'Запитати про ' + String(product.name || 'цей товар');
+      button.addEventListener('click', function () { sendMessage(question.text); });
+      list.appendChild(button);
+    }
+    all.slice(0, 3).forEach(appendQuestion);
+    if (all.length > 3) {
+      var more = create('button', 'rr-v7-chat-more-questions', 'Ще запитання +');
+      more.type = 'button';
+      more.addEventListener('click', function () {
+        all.slice(3).forEach(appendQuestion);
+        more.parentNode.removeChild(more);
+      });
+      section.appendChild(more);
+    }
+    card.appendChild(section);
+  }
+
+  // КАРТКА ТОВАРУ
+
+  function addProductCard(product, container) {
+    var card = create('div', 'rr-v7-chat-card');
+    var main = create('div', 'rr-v7-chat-card-main');
+
+    if (safeStoreUrl(product.image)) {
+      var image = create('img');
+
+      image.src = safeStoreUrl(product.image);
+      image.alt = product.name || 'Товар';
+      image.loading = 'lazy';
+
+      main.appendChild(image);
+    }
+
+    var info = create('div', 'rr-v7-chat-info');
+
+    var brand = create(
+      'div',
+      'rr-v7-chat-brand-name',
+      product.brand || 'Розумні речі'
+    );
+
+    info.appendChild(brand);
+
+    var name = create(
+      'a',
+      'rr-v7-chat-product-name',
+      product.name || 'Товар'
+    );
+
+    var verifiedUrl = safeStoreUrl(product.url);
+    if (verifiedUrl) {
+      name.href = verifiedUrl;
+    } else {
+      name.removeAttribute('href');
+    }
+    info.appendChild(name);
+
+    var amount = Number(
+      product.price || 0
+    ).toLocaleString('uk-UA') + ' ₴';
+
+    var price = create(
+      'div',
+      'rr-v7-chat-price',
+      amount
+    );
+
+    info.appendChild(price);
+
+    var buy = create(
+      'a',
+      'rr-v7-chat-buy',
+      'Купити'
+    );
+
+    if (verifiedUrl) {
+      buy.href = verifiedUrl;
+      buy.rel = 'noopener noreferrer';
+      info.appendChild(buy);
+    }
+    main.appendChild(info);
+    card.appendChild(main);
+
+    // Характеристики товару
+
+    if (
+      Array.isArray(product.attributes) &&
+      product.attributes.length
+    ) {
+      var specs = create(
+        'div',
+        'rr-v7-chat-specs'
+      );
+
+      product.attributes.slice(0, 3).forEach(
+        function (item) {
+          if (item && item.name && item.value) {
+            var specification = create(
+              'div',
+              '',
+              item.name + ': ' + item.value
+            );
+
+            specs.appendChild(specification);
+          }
+        }
+      );
+
+      card.appendChild(specs);
+    }
+
+    // Кнопки товару
+
+    var actions = create(
+      'div',
+      'rr-v7-chat-card-actions'
+    );
+
+    var describe = create(
+      'button',
+      '',
+      '📄 Опис товару'
+    );
+
+    describe.type = 'button';
+
+    describe.addEventListener(
+      'click',
+      function () {
+        sendMessage(
+          'Розкажи детальніше характеристики та опис ' +
+          product.name
+        );
+      }
+    );
+
+    var similar = create(
+      'button',
+      '',
+      '🔍 Схожі'
+    );
+
+    similar.type = 'button';
+
+    similar.addEventListener(
+      'click',
+      function () {
+        sendMessage(
+          'Новий пошук: покажи схожі товари до ' +
+          product.name
+        );
+      }
+    );
+
+    actions.appendChild(describe);
+    actions.appendChild(similar);
+
+    card.appendChild(actions);
+    addCardQuestions(product, card);
+    container.appendChild(card);
+  }
+
+  // ПОКАЗ КАРТОК
+
+  function addProducts(products) {
+    if (!Array.isArray(products)) return;
+    if (!products.length) return;
+
+    var list = create(
+      'div',
+      'rr-v7-chat-cards'
+    );
+
+    products.forEach(function (product) {
+      addProductCard(product, list);
+    });
+
+    messages.appendChild(list);
+
+    // Кнопка порівняння
+
+    if (products.length > 1) {
+      var quick = create(
+        'div',
+        'rr-v7-chat-quick'
+      );
+
+      var compare = create(
+        'button',
+        '',
+        '⚖️ Порівняй ці моделі'
+      );
+
+      compare.type = 'button';
+
+      compare.addEventListener(
+        'click',
+        function () {
+          sendMessage(
+            'Порівняй ці моделі між собою'
+          );
+        }
+      );
+
+      quick.appendChild(compare);
+      messages.appendChild(quick);
+    }
+
+    // Прокруткою керує повідомлення відповіді, а не картки товарів.
+  }
+
+  // ВІТАЛЬНЕ ПОВІДОМЛЕННЯ
+
+  function showWelcome() {
+    addBubble(
+      'Привіт! Я Розумні речі AI — консультант магазину «Розумні речі». ' +
+      'Допоможу підібрати модель, порівняти характеристики ' +
+      'та знайти товар за вашим бюджетом.',
+      false
+    );
+
+    if (currentProduct) {
+      addBubble(
+        'Зараз ви переглядаєте: ' +
+        currentProduct +
+        '. Можете запитати мене про цей товар.',
+        false
+      );
+    }
+
+    var quick = create(
+      'div',
+      'rr-v7-chat-quick'
+    );
+
+    var suggestions = [
+      'Чоловічі годинники до 2000 грн',
+      'Жіночі годинники',
+      'Смартгодинники з дзвінками',
+      'Дитячі годинники'
+    ];
+
+    suggestions.forEach(function (text) {
+      var button = create(
+        'button',
+        '',
+        text
+      );
+
+      button.type = 'button';
+
+      button.addEventListener(
+        'click',
+        function () {
+          sendMessage(text);
+        }
+      );
+
+      quick.appendChild(button);
+    });
+
+    messages.appendChild(quick);
+  }
+
+  // ВІДНОВЛЕННЯ ІСТОРІЇ
+
+  function restoreChat() {
+    while (messages.firstChild) {
+      messages.removeChild(messages.firstChild);
+    }
+
+    if (!history.length) {
+      showWelcome();
+      return;
+    }
+
+    history.forEach(function (turn) {
+      addBubble(
+        turn.content,
+        turn.role === 'user',
+        false,
+        knownProductLinks(turn.product_links, turn.products),
+        turn.checkout
+      );
+
+      if (
+        turn.role === 'assistant' &&
+        Array.isArray(turn.products)
+      ) {
+        addProducts(turn.products);
+      }
+    });
+  }
+
+  try {
+    var saved = JSON.parse(
+      sessionStorage.getItem(STORAGE_KEY) || '{}'
+    );
+
+    if (
+      saved &&
+      typeof saved === 'object'
+    ) {
+      if (
+        saved.state &&
+        typeof saved.state === 'object'
+      ) {
+        state = saved.state;
+      }
+
+      if (Array.isArray(saved.history)) {
+        history = saved.history.slice(-12);
+      }
+    }
+
+  } catch (err) {
+    history = [];
+  }
+
+  // ЗАПИТ ДО PYTHON-СЕРВЕРА
+  // Сумісний з GTM: XMLHttpRequest замість async/await
+
+  function request(path, payload, done) {
+    if (API !== 'https://rozumni-rechi.com.ua/wp-json/rr-v7/v1') {
+      done(new Error('Недоступний консультант'));
+      return;
+    }
+
+    var xhr = new XMLHttpRequest();
+    var completed = false;
+
+    function finish(error, result) {
+      if (completed) return;
+
+      completed = true;
+      done(error, result);
+    }
+
+    xhr.open('POST', API + path.replace(/^\/api/, ''), true);
+    xhr.timeout = 80000;
+
+    xhr.setRequestHeader(
+      'Content-Type',
+      'application/json'
+    );
+
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+
+      if (
+        xhr.status < 200 ||
+        xhr.status >= 300
+      ) {
+        finish(
+          new Error('HTTP ' + xhr.status)
+        );
+        return;
+      }
+
+      try {
+        var data = JSON.parse(
+          xhr.responseText
+        );
+
+        finish(null, data);
+
+      } catch (err) {
+        finish(err);
+      }
+    };
+
+    xhr.onerror = function () {
+      finish(new Error('Помилка мережі'));
+    };
+
+    xhr.ontimeout = function () {
+      finish(
+        new Error('Час очікування вичерпано')
+      );
+    };
+
+    try {
+      xhr.send(
+        JSON.stringify(payload)
+      );
+
+    } catch (err) {
+      finish(err);
+    }
+  }
+
+  // СТАН ЗАВАНТАЖЕННЯ
+
+  function setBusy(value) {
+    busy = value;
+
+    sendButton.disabled = value;
+    input.disabled = value;
+
+    if (value) {
+      loading.style.display = 'block';
+    } else {
+      loading.style.display = 'none';
+    }
+  }
+
+  // НАДСИЛАННЯ ПОВІДОМЛЕННЯ
+
+  function sendMessage(value) {
+    var text = String(
+      value !== undefined ? value : input.value
+    ).replace(/^\s+|\s+$/g, '');
+
+    if (!text || busy) return;
+    if (/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/.test(text) || /(?:\d[ .()+-]*){9,}/.test(text)) {
+      input.value = '';
+      addBubble('Не вводьте особисті чи платіжні дані в чат.', false, true);
+      return;
+    }
+
+    text = text.slice(0, 2000);
+
+    // Попередню історію відправляємо до
+    // додавання нового повідомлення.
+
+    var previousHistory = history.slice(-10).map(
+      function (turn) {
+        return {
+          role: turn.role,
+          content: String(turn.content || '').slice(0, 450)
+        };
+      }
+    );
+
+    setBusy(true);
+
+    var quicks = messages.querySelectorAll(
+      '.rr-v7-chat-quick'
+    );
+
+    for (var i = 0; i < quicks.length; i++) {
+      quicks[i].style.display = 'none';
+    }
+
+    addBubble(text, true);
+    input.value = '';
+    if (isMobileChat() && document.activeElement === input) input.blur();
+
+    request(
+      '/api/chat',
+      {
+        message: text,
+        history: previousHistory,
+        state: state,
+        current_product: currentProduct
+      },
+      function (error, data) {
+
+        if (
+          error ||
+          !data ||
+          typeof data.reply !== 'string'
+        ) {
+          console.warn(
+            'Розумні речі AI:',
+            error || 'Неправильна відповідь'
+          );
+
+          var errorBubble = addBubble(
+            'Не вдалося з’єднатися з консультантом. ' +
+            'Перевірте Render або спробуйте ще раз.',
+            false,
+            true
+          );
+          showAnswerStart(errorBubble);
+
+        } else {
+
+          var answerBubble = addBubble(
+            data.reply,
+            false,
+            false,
+            knownProductLinks(data.product_links, data.products),
+            data.checkout
+          );
+
+          if (Array.isArray(data.products)) {
+            addProducts(data.products);
+          }
+
+          if (
+            data.state &&
+            typeof data.state === 'object'
+          ) {
+            state = data.state;
+          }
+
+          history.push({
+            role: 'user',
+            content: text
+          });
+
+          history.push({
+            role: 'assistant',
+            content: data.reply,
+            products: data.products || [],
+            product_links: knownProductLinks(data.product_links, data.products),
+            checkout: data.checkout || null
+          });
+
+          history = history.slice(-12);
+
+          saveChat();
+          showAnswerStart(answerBubble);
+        }
+
+        setBusy(false);
+        // Не фокусуємо поле: на телефоні це повторно відкриває клавіатуру.
+        onViewportChange();
+      }
+    );
+  }
+
+  // КНОПКА ВІДКРИТТЯ ЧАТУ
+
+  toggle.addEventListener(
+    'click',
+    function () {
+      rememberInvite();
+      hideInvite();
+      var opening = !chatWindow.classList.contains('open');
+      if (opening) {
+        chatWindow.classList.add('open');
+        if (isMobileChat()) root.classList.add('rr-v7-mobile-open');
+        sizeMobileChat();
+        scrollDown();
+      } else {
+        if (document.activeElement === input) input.blur();
+        chatWindow.classList.remove('open');
+        root.classList.remove('rr-v7-mobile-open');
+      }
+    }
+  );
+
+  // ЗАКРИТИ ЧАТ
+
+  close.addEventListener(
+    'click',
+    function () {
+      if (document.activeElement === input) input.blur();
+      if (document.activeElement === phoneInput) phoneInput.blur();
+      chatWindow.classList.remove('open');
+      root.classList.remove('rr-v7-mobile-open');
+    }
+  );
+
+  // ОЧИСТИТИ ІСТОРІЮ
+
+  reset.addEventListener(
+    'click',
+    function () {
+      if (busy) return;
+
+      if (!confirm('Очистити історію розмови?')) {
+        return;
+      }
+
+      history = [];
+
+      state = {
+        filters: {},
+        product_ids: []
+      };
+
+      saveChat();
+      restoreChat();
+    }
+  );
+
+  // НАДІСЛАТИ КНОПКОЮ
+
+  sendButton.addEventListener(
+    'click',
+    function () {
+      sendMessage();
+    }
+  );
+
+  // НАДІСЛАТИ КЛАВІШЕЮ ENTER
+
+  input.addEventListener(
+    'keydown',
+    function (event) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        sendMessage();
+      }
+    }
+  );
+
+  // ЗВОРОТНИЙ ДЗВІНОК
+
+  callButton.addEventListener(
+    'click',
+    function () {
+      if (callback.style.display === 'flex') {
+        callback.style.display = 'none';
+      } else {
+        callback.style.display = 'flex';
+      }
+    }
+  );
+
+  callSend.addEventListener(
+    'click',
+    function () {
+      var phone = phoneInput.value.replace(
+        /^\s+|\s+$/g,
+        ''
+      );
+
+      if (window.RR_V7_CALLBACK_ENABLED !== true || !callbackConsent.checked) {
+        addBubble('Підтвердьте згоду на передачу номера для дзвінка.', false, true);
+        return;
+      }
+      if (!phone) {
+        addBubble(
+          'Введіть номер телефону.',
+          false,
+          true
+        );
+        return;
+      }
+
+      if (busy) return;
+
+      setBusy(true);
+      callSend.disabled = true;
+
+      request(
+        '/api/callback',
+        {
+          phone: phone,
+          consent: true
+        },
+        function (error, result) {
+
+          if (error || !result) {
+            addBubble(
+              'Не вдалося надіслати заявку.',
+              false,
+              true
+            );
+
+          } else {
+
+            addBubble(
+              result.reply ||
+              'Не вдалося надіслати заявку.',
+              false,
+              result.status !== 'success'
+            );
+
+            if (result.status === 'success') {
+              phoneInput.value = '';
+              callbackConsent.checked = false;
+              callback.style.display = 'none';
+            }
+          }
+
+          callSend.disabled = false;
+          setBusy(false);
+        }
+      );
+    }
+  );
+
+  // ПЕРШИЙ ЗАПУСК ВІДЖЕТА
+
+  restoreChat();
+
+  // Show exactly once per browser tab/session, not on every page navigation.
+  // Ignore if visitor has already opened the chatbot, or the tab is hidden.
+  if (invite && !inviteSeen) {
+    window.setTimeout(function () {
+      if (inviteSeen || chatWindow.classList.contains('open') || document.hidden) return;
+      rememberInvite();
+      invite.classList.add('rr-v7-invite-visible');
+    }, 8000);
+  }
+
+})();
+</script>
