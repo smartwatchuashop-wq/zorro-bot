@@ -49,6 +49,22 @@ def validate_response(reply, products, buyer_message, filters=None):
     known_numbers = set(re.findall(r'\d+', evidence + ' ' + str(buyer_message).lower() + ' ' + json.dumps(price_comparisons(products))))
     if any(n not in known_numbers for n in re.findall(r'\d+', reply.lower())):
         return False
+    # The model may correctly quote absolute measurements but incorrectly use
+    # them as differences (e.g. 19 and 16 mm => 'thinner by 16 mm').
+    # The only numeric relative differences it may assert are precomputed prices.
+    comparative = r'(?:тонш|товстіш|товщ|легш|важч|ширш|вужч|довш|коротш|більш|менш|різниц)\w*'
+    unit = r'(?:мм|см|кг|мг|г|мл|л|мА[·. ]?год|мАч|годин\w*|хвилин\w*|днів|%)'
+    if re.search(comparative+r'[^.!?\n]{0,55}\bна\s*\d+(?:[.,]\d+)?\s*'+unit+r'(?![\w])',reply,re.I):
+        return False
+    # A price appearing in the catalogue is not necessarily a price difference.
+    differences = {round(float(x['difference_uah']),2) for x in price_comparisons(products)}
+    price_delta = r'(?:дешевш|дорожч|різниц)\w*[^.!?\n]{0,65}?(?:на\s*|становить\s*|—\s*)(\d+(?:[.,]\d+)?)\s*(?:грн|грив\w*|₴)'
+    for match in re.finditer(price_delta, reply, re.I):
+        if round(float(match.group(1).replace(',','.')),2) not in differences:
+            return False
+    # No double follow-up questions or silent truncation of a generated sentence.
+    if reply.count('?') > 1:
+        return False
     # Reject unsupported comparative material/quality assertions. No mere
     # listing of carbon or mineral glass proves a watch is stronger.
     if re.search(r'міцніш|надійніш|ударостійкіш|водостійкіш|краще захищен|'
@@ -94,7 +110,7 @@ def natural_reply(gemini_func: Callable, model_parts_func: Callable,
         'For search: explain briefly WHY the selected models fit the specific customer and ask at most one useful question. '
         'For comparison: explicitly identify EACH compared model and practical differences, not just one. '
         'If buyer asks which is better and why, compare all referenced models AND offer a reasoned conditional choice. '
-        'Only use verified_price_differences for numeric price comparisons. '
+        'Only use verified_price_differences for numeric price comparisons. For non-price measurements, list each model’s absolute value with its unit, e.g. thickness 19 mm versus 16 mm; NEVER state an arithmetic difference (thinner by X mm). '
         'For recommendation: recommend a verified model among these products and explain the trade-off. '
         'For description: answer the actual question clearly. '
         'Ground EVERY concrete product claim in the EXACT verified_products fields. '
@@ -110,8 +126,8 @@ def natural_reply(gemini_func: Callable, model_parts_func: Callable,
                              instructions, json_mode=True)
         raw = ''.join(part.get('text', '') for part in model_parts_func(result))
         candidate = json.loads(raw).get('reply', '')
-        if validate_response(candidate, products, user_message, filters):
-            return candidate[:max_chars]
+        if isinstance(candidate,str) and len(candidate.strip()) <= max_chars and validate_response(candidate, products, user_message, filters):
+            return candidate.strip()
         LOG.warning('Rejected unsupported/nonnumeric model response (%s)', purpose)
     except Exception as exc:
         LOG.warning('Natural response failed: %s', type(exc).__name__)
