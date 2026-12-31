@@ -102,6 +102,34 @@ class Parity(unittest.TestCase):
         p=prod(1)
         self.assertFalse(grounded_answer.validate_response('Ціна 95437 грн, чудовий товар.',[p],'Покажи годинник'))
         self.assertFalse(grounded_answer.validate_response('Він міцніший за інші моделі.',[p],'Покажи годинник'))
+    def test_order_info_keeps_state_and_link(self):
+        prior={'filters':{'max_price':1000},'product_ids':['1'],'search_intent':'годинник'}
+        result=run('Як оформити замовлення?',dict(actions=['store_info'],mode='new',store_topics=['order']),shown=[prod(1)],state=prior)
+        self.assertIn('кошика',result['reply'])
+        self.assertEqual(result['state']['filters'],prior['filters'])
+        self.assertEqual(result['product_links'][0]['url'],'https://rozumni-rechi.com.ua/how-to-order/')
+        self.assertEqual(result['checkout']['url'],prod(1)['url'])
+    def test_order_does_not_guess_product(self):
+        result=run('Як купити?',plan(['store_info'],store_topics=['order'],positions=[1]),shown=[prod(1),prod(2)])
+        self.assertNotIn('checkout',result)
+    def test_store_info_does_not_swallow_search(self):
+        result=run('Покажи годинник і скажи як замовити',plan(['store_info','search'],store_topics=['order']),pool=[prod(1)])
+        self.assertIn('кошика',result['reply'])
+        self.assertEqual(len(result['products']),1)
+    def test_delivery_only_verified_checkout(self):
+        result=run('Доставка Новою поштою?',plan(['store_info'],store_topics=['delivery']))
+        self.assertIn('не маю підтверджених',result['reply'])
+        self.assertEqual(result['product_links'][0]['url'],'https://rozumni-rechi.com.ua/checkout/')
+    def test_current_product_not_previous_results(self):
+        result=run('Розкажи про товар на сторінці',plan(['describe'],use_opened_product=True),shown=[prod(1),prod(2)],current='Model 3')
+        self.assertEqual(result['state']['product_ids'],['3'])
+        self.assertEqual(result['product_links'],[{'name':'Model 3','url':prod(3)['url']}])
+    def test_numeric_comparison_must_not_confuse_values_and_differences(self):
+        items=[prod(1,795,attrs={'Товщина':'19 мм'}),prod(2,595,attrs={'Товщина':'16 мм'})]
+        self.assertFalse(grounded_answer.validate_response('Model 2 має тонший корпус на 16 мм.',items,'Порівняй'))
+        self.assertFalse(grounded_answer.validate_response('Model 2 дешевший на 795 грн.',items,'Порівняй'))
+        self.assertTrue(grounded_answer.validate_response('Товщина Model 1 — 19 мм, Model 2 — 16 мм. Model 2 дешевший на 200 грн.',items,'Порівняй'))
+        self.assertFalse(grounded_answer.validate_response('Яку модель оберете? Який стиль потрібен?',items,'Порівняй'))
     def test_sql_current_schema_hash_and_filters(self):
         queries=hybrid_search.make_queries('Skmei',{'category':'Чоловічі годинники','min_price':100,'max_price':1500,'brand':'Skmei'},'[1]')
         for sql,args in queries.values():
