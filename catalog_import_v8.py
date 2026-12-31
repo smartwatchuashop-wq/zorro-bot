@@ -114,6 +114,24 @@ MUTABLE=COLUMNS[1:]
 UPSERT='INSERT INTO catalog_products ('+', '.join(COLUMNS)+') VALUES ('+', '.join('%s' for _ in COLUMNS)+') ON CONFLICT (site_id) DO UPDATE SET '+', '.join(f'{c}=EXCLUDED.{c}' for c in MUTABLE)+', last_seen_at=now(), updated_at=now() WHERE ('+', '.join('catalog_products.'+c for c in MUTABLE)+') IS DISTINCT FROM ('+', '.join('EXCLUDED.'+c for c in MUTABLE)+')'
 
 
+def guard_snapshot(items, previous, started_at, old_run=None):
+    """Fail closed on unusual mass removal or document format drift.
+    New supplier products may be added without invalidating existing vectors.
+    A deliberate bulk rewrite needs a reviewed migration, not an unattended job.
+    """
+    if not items:
+        raise ValueError('empty snapshot')
+    old = dict(previous)
+    current = {p['site_id']:p['content_hash'] for p in items}
+    baseline = max(len(old), old_run[0] if old_run else 0)
+    if (old_run and started_at <= old_run[1]) or (baseline and len(items) < baseline*.75):
+        raise ValueError('older or unexpectedly small snapshot; manual review')
+    missing = old.keys() - current.keys()
+    changed = sum(old[k] != current[k] for k in old.keys() & current.keys())
+    if len(old) >= 50 and (len(missing) > len(old)*.25 or changed > len(old)*.20):
+        raise ValueError('unusual mass deletion or content change; manual review')
+
+
 def write_snapshot(conn,items,started_at):
     from psycopg.types.json import Jsonb
     if not items: raise ValueError('empty snapshot')
@@ -122,8 +140,10 @@ def write_snapshot(conn,items,started_at):
             cur.execute('SELECT pg_advisory_xact_lock(8331902)')
             cur.execute("SELECT products_seen,started_at FROM catalog_sync_runs WHERE source_code='woocommerce' AND status='success' ORDER BY started_at DESC LIMIT 1")
             old=cur.fetchone()
-            if old and (started_at<=old[1] or len(items)<old[0]*.75):
-                raise ValueError('older or unexpectedly small snapshot; manual review')
+            # Initial imports may predate the run log. Protect the existing
+            # published catalogue even on the first automated sync.
+            cur.execute("SELECT site_id,content_hash FROM catalog_products WHERE product_status='publish'")
+            guard_snapshot(items,cur.fetchall(),started_at,old)
             changed=0
             for item in items:
                 cur.execute(UPSERT,[Jsonb(item[c]) if c=='attributes' else item[c] for c in COLUMNS])
