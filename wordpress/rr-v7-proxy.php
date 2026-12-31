@@ -1,6 +1,6 @@
 <?php
 /**
- * Plugin Name: Rozumni Rechi V7 secure consultation proxy (staging)
+ * Plugin Name: V7 secure consultation proxy (configurable shop)
  * Description: Preserves V7 chat history, product references and opted-in callback. Requires private configuration.
  * Version: 0.2.0
  */
@@ -11,7 +11,8 @@ add_action('rest_api_init', function () {
             'methods'=>'POST',
             'permission_callback'=>function($request) {
                 if (!defined('RR_AI_PROXY_SECRET') || strlen(RR_AI_PROXY_SECRET)<32 || !defined('RR_AI_SERVER_URL')) return new WP_Error('unavailable','Unavailable',array('status'=>503));
-                if ($request->get_header('origin')!=='https://rozumni-rechi.com.ua') return new WP_Error('origin','Forbidden',array('status'=>403));
+                $origin=defined('RR_AI_STORE_ORIGIN') ? RR_AI_STORE_ORIGIN : 'https://rozumni-rechi.com.ua';
+                if (!is_string($origin) || !preg_match('~^https://(?:[a-z0-9-]+\.)+[a-z]{2,63}$~D',$origin) || $request->get_header('origin')!==$origin) return new WP_Error('origin','Forbidden',array('status'=>403));
                 return true;
             },
             'callback'=>function($request) use ($action) {
