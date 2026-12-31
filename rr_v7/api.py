@@ -12,7 +12,8 @@ from starlette.concurrency import run_in_threadpool
 
 from . import main, security
 
-app=FastAPI(title='Rozumni Rechi AI V7 migration',docs_url=None,redoc_url=None,openapi_url=None)
+from .store_profile import PROFILE, verify_database_identity
+app=FastAPI(title=PROFILE.assistant_name+' V7',docs_url=None,redoc_url=None,openapi_url=None)
 SLOTS=threading.BoundedSemaphore(3)
 
 def env_limit(name,default,ceiling):
@@ -25,6 +26,7 @@ def reserve(client,nonce):
                 client_day=env_limit('RR_CLIENT_DAY',40,1000),
                 client_minute=env_limit('RR_CLIENT_MINUTE',6,30))
     with psycopg.connect(os.environ['RR_QUOTA_DATABASE_URL'],connect_timeout=5,options='-c statement_timeout=5000 -c lock_timeout=1500') as conn:
+        verify_database_identity(conn)
         return security.reserve_db(conn,client,nonce,limits)
 
 def response(payload,status=200):
