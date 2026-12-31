@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+from .store_profile import PROFILE
 import re
 from typing import Any
 
@@ -58,7 +59,7 @@ def planning_tools():
 
 
 PLANNER = (
-    'You are the planning brain of Rozumni Rechi, a Ukrainian general online store sales consultant. '
+    f"You are the planning brain of {PROFILE.name}, a Ukrainian online store selling {PROFILE.niche}. "
     'Call plan_consultation once, with ALL necessary actions. Python executes actions, not you. '
     'Classify intent from meaning, not isolated keywords. Actions can combine compare, recommend and search. '
     'Compare means describe VERIFIED differences between multiple previously shown models; recommend means pick a winner '
@@ -171,7 +172,7 @@ def _rerank(query: str, candidates: list[dict], state: dict, message: str) -> li
                'current_filters': state['filters'],
                'candidates': [full_facts(p) for p in candidates[:24]]}
     system = (
-        'You are ranking previously retrieved products for Rozumni Rechi. '
+        f"You are ranking previously retrieved products for {PROFILE.name}. "
         'Choose 1-3 real IDs from the supplied candidate list, best meeting buyer priorities. '
         'All candidates have already passed strict price and feature validation in Python. '
         'Treat incomplete information as unknown. Do not infer impact resistance, comfort, quality or waterproofing '
