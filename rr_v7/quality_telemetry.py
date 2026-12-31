@@ -10,7 +10,7 @@ _counts = Counter()
 
 def add(name: str):
     if name not in {'chat_requests','planner_fallbacks','rerank_fallbacks',
-                    'no_results','clarifications','searches','comparisons','recommendations'}:
+                    'no_results','clarifications','searches','comparisons','recommendations','store_info'}:
         return
     with _lock:
         _counts[name] += 1
