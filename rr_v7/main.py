@@ -16,6 +16,7 @@ from contextvars import ContextVar
 from pydantic import BaseModel, Field
 from .hybrid_search import ranked_ids, reciprocal_rank_fusion, index_status
 from .store import safe_url
+from .store_profile import PROFILE, verify_database_identity
 from .grounded_answer import natural_reply
 from .buyer_profile import clean_profile, merge_profile, retrieval_context, dislikes_product
 
@@ -29,12 +30,7 @@ KEY = os.getenv("RR_GEMINI_API_KEY", "")
 
 GENERATION_BUDGET = ContextVar("generation_budget", default=None)
 
-CATEGORIES = {
-    "men": "Чоловічі годинники", "women": "Жіночі годинники",
-    "kids": "Дитячі годинники", "smart": "Смарт годинники",
-    "sport": "Спортивні годинники", "unisex": "Унісекс годинники",
-    "straps": "Ремінці", "accessories": "Аксесуари",
-}
+CATEGORIES = PROFILE.categories
 CATEGORY_WORDS = {
     "men": r"чоловіч|чоловік|мужск", "women": r"жіноч|жінк|женск",
     "kids": r"дитяч|дитин|дітей|дітям|діток|дитині|детск|ребен",
@@ -82,9 +78,14 @@ def words(value: Any) -> set[str]:
 
 def category_from_text(text: str) -> str | None:
     s = norm(text)
-    for key in ("straps", "accessories", "kids", "women", "men", "smart", "sport", "unisex"):
-        if re.search(CATEGORY_WORDS[key], s):
-            return CATEGORIES[key]
+    for key, cat in CATEGORIES.items():
+        for alias in (cat, *PROFILE.category_aliases.get(key, ())):
+            if re.search(r"(?<!\w)"+re.escape(norm(alias))+r"(?!\w)",s):
+                return cat
+    if PROFILE.catalog_kind == 'watches':
+        for key in ("straps", "accessories", "kids", "women", "men", "smart", "sport", "unisex"):
+            if key in CATEGORIES and re.search(CATEGORY_WORDS[key], s):
+                return CATEGORIES[key]
     return None
 
 
@@ -104,6 +105,11 @@ def db_connection():
     import psycopg
     connection = psycopg.connect(DB_URL, connect_timeout=5, options="-c statement_timeout=5000", autocommit=False)
     connection.read_only = True
+    try:
+        verify_database_identity(connection)
+    except Exception:
+        connection.close()
+        raise
     return connection
 
 def dict_cursor(connection):
@@ -257,7 +263,7 @@ def shortlist(filters: dict, query: str, count: int = 36) -> list[dict]:
     operational (but the status endpoint clearly says hybrid is NOT ready).
     """
     filters = dict(filters)
-    explicit_sku = re.findall(r"(?i)\bBT-\d+\b", query)
+    explicit_sku = re.findall(PROFILE.sku_pattern(), query)
     if len(set(x.casefold() for x in explicit_sku)) == 1:
         filters["sku"] = explicit_sku[0]
     try:
@@ -421,7 +427,7 @@ def model_parts(answer: dict) -> list[dict]:
 
 
 def select_action(question: str, history: list[dict], state: dict, current: str | None):
-    system = ("You are the intent router for Rozumni Rechi, a Ukrainian online store. Call exactly ONE provided tool. "
+    system = (f"You are the intent router for {PROFILE.name}, a Ukrainian online store. Call exactly ONE provided tool. "
               "New product category or unrelated question -> search_catalog(mode=new), clear old calling/strap/etc. "
               "'Such same ones but for children' -> refine keeping relevant conditions and changing category. "
               "Keep existing filters for 'cheaper', 'without leather', 'instead steel' and other followups. "
@@ -617,7 +623,7 @@ def choose_with_gemini(first: dict, tool_name: str, data: dict, candidates: list
             {"role": "user", "parts": [{"functionResponse": {
                 "name": tool_name, "response": {"result": response_obj}}}]}
         ]
-        system = ("You are a thoughtful Ukrainian online shop sales consultant at Rozumni Rechi. "
+        system = (f"You are a thoughtful Ukrainian online shop sales consultant at {PROFILE.name}. "
                   "You already called the database search tool. Choose 1-3 IDs strictly "
                   "from candidate_facts, considering the buyer's need, budget, and constraints. "
                   "Produce ONLY JSON with fields: selected_ids (array of strings), "
@@ -860,7 +866,7 @@ def chat_controller(data: ChatIn) -> dict:
 
 
 def root():
-    return {"status": "ok", "name": "Rozumni Rechi AI", "version": "7.0", "model": MODEL}
+    return {"status": "ok", "name": PROFILE.assistant_name, "version": "7.0", "model": MODEL}
 
 
 def catalog_status():
@@ -904,7 +910,7 @@ def callback(data: CallbackIn):
         return {"status":"error","reply":"Зворотний дзвінок поки не підключений. Скористайтеся контактами магазину."}
     try:
         with httpx.Client(timeout=10,follow_redirects=False) as client:
-            r=client.post(f"https://api.telegram.org/bot{token}/sendMessage",json={"chat_id":chat_id,"text":"Заявка Розумні речі: "+phone})
+            r=client.post(f"https://api.telegram.org/bot{token}/sendMessage",json={"chat_id":chat_id,"text":f"Заявка {PROFILE.name}: "+phone})
         r.raise_for_status()
         if r.json().get("ok") is not True: raise RuntimeError("delivery rejected")
         return {"status":"success","reply":"Дякуємо! Заявку передано менеджеру."}
