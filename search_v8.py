@@ -7,6 +7,7 @@ not from embeddings. No supplier price or supplier-only item is returned.
 from decimal import Decimal
 import re
 
+from rr_v7.store_profile import PROFILE
 from embedding_windows.embedding_client_v8 import INDEX_MODEL, embed, vector_literal
 
 # One statement gives consistent inventory, price, document and vector snapshots.
@@ -89,7 +90,7 @@ def build_params(query, *, vector=None, max_price=None, category=None, limit=12)
             raise ValueError("vector must be numeric values")
         vector=vector_literal(list(vector))
     # A specific supplier SKU must not silently turn into a similar product.
-    sku_only=bool(re.fullmatch(r"(?i)BT-\d+",query))
+    sku_only=PROFILE.exact_sku(query)
     return dict(query=query,max_price=max_price,category=category,sku_only=sku_only,
                 vector=vector,index_model=INDEX_MODEL,limit=limit)
 
