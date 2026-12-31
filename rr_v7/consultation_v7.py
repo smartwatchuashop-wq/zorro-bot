@@ -12,6 +12,7 @@ import re
 from typing import Any
 
 from .buyer_profile import clean_profile, merge_profile, retrieval_context
+from .store import FAQ_TOPICS, store_answer, safe_url, faq_topics_from_text
 from .evidence_v7 import eligible, full_facts, rank_candidates, choose_ids
 
 LOG = logging.getLogger('rr.v7.consultation')
@@ -47,6 +48,8 @@ def planning_tools():
                     'status': {'type': 'STRING', 'enum': ['must','prefer','avoid','indifferent','remove']}
                 }, 'required': ['feature','status']}}
             }},
+            'use_opened_product': {'type': 'BOOLEAN', 'description': 'True only if the buyer refers to the product page currently open, rather than earlier recommendations.'},
+            'store_topics': {'type': 'ARRAY', 'items': {'type': 'STRING', 'enum': sorted(FAQ_TOPICS)}, 'description': 'Topics asked about the shop, including order instructions.'},
             'positions': {'type': 'ARRAY', 'items': {'type': 'INTEGER'}},
             'ids': {'type': 'ARRAY', 'items': {'type': 'STRING'}},
             'clarification': {'type': 'STRING', 'description': 'Ask exactly one question only when a key reference or requirement is missing.'}
@@ -61,7 +64,7 @@ PLANNER = (
     'Compare means describe VERIFIED differences between multiple previously shown models; recommend means pick a winner '
     'with a reason. If buyer says "which of those is better and why", choose BOTH compare and recommend. '
     'Never arbitrarily pick one model when buyer asks about two or three. '
-    'Use ids / positions only for products that were previously shown. '
+    'Use ids / positions only for products that were previously shown. If the buyer asks about the product page currently open, set use_opened_product=true. '
     'When comparing both of the only two previously shown models, omit positions/ids or include BOTH. '
     'For collective references such as them, both or these models, never select just one. '
     'If 3 were shown and user asks "these two" without identifying which two, ask clarification, do NOT guess. '
@@ -70,7 +73,7 @@ PLANNER = (
     'For explicit required feature, use must. For an optional wish, prefer. '
     'Represent an occasion such as hiking or gift in goal, not as a falsely verified feature. '
     'New unrelated shopping intent => mode new, reset old context. Otherwise refine. '
-    'Use store_info for delivery/returns/payment questions, not hallucinated store policies. '
+    'Use store_info with store_topics for store ordering instructions, delivery, returns, payment, warranty, contacts or about the shop. Store_info can combine with search, compare or recommend; retain shopping state. Do not hallucinate store policies. '
     'If buyer explicitly requests other models in addition to comparing, actions compare+search. '
     'Respect price/budget, gender/category, brand, negative requirements. '
     'For objective verifiable mandatory feature use must, for subjective goals like sturdy or beautiful use prefer or goal. '
@@ -117,6 +120,8 @@ def _validated_plan(plan: Any) -> dict:
             'relative_price': plan.get('relative_price') if plan.get('relative_price') in ('cheaper','dearer') else 'none',
             'new_alternatives': plan.get('new_alternatives') is True,
             'profile_update': plan.get('profile_update') if isinstance(plan.get('profile_update'), dict) else {},
+            'use_opened_product': plan.get('use_opened_product') is True,
+            'store_topics': [x for x in plan.get('store_topics', []) if isinstance(x,str) and x in FAQ_TOPICS] if isinstance(plan.get('store_topics'), list) else [],
             'positions': plan.get('positions') if isinstance(plan.get('positions'), list) else [],
             'ids': plan.get('ids') if isinstance(plan.get('ids'), list) else [],
             'clarification': str(plan.get('clarification') or '')[:240]}
@@ -254,6 +259,24 @@ def run(data) -> dict:
         measure('planner_fallbacks')
         plan = _validated_plan(_fallback_plan(message, shown))
     actions = plan['actions']
+    if 'store_info' in actions and not any(a in actions for a in ('search','compare','recommend','describe')):
+        reply, links = store_answer(message,plan['store_topics'])
+        measure('store_info')
+        answer = {'reply':reply,'products':[],'product_links':links,'state':state}
+        if 'order' in set(plan['store_topics']) | set(faq_topics_from_text(message)):
+            referenced, ambiguous = resolve_references(plan, shown, message)
+            if plan['use_opened_product'] and data.current_product:
+                p = main.find_current_product(data.current_product)
+                referenced = [p] if p else []
+            explicitly_named = len(referenced)==1 and str(referenced[0].get('name') or '').casefold() in message.casefold()
+            explicitly_positioned = bool(re.search(r'\b(перш\w*|друг\w*|трет\w*)\b',message.casefold()))
+            if not ambiguous and len(referenced)==1 and len(shown)==len(state['product_ids']) and (
+                    len(shown)==1 or explicitly_named or explicitly_positioned or (plan['use_opened_product'] and data.current_product)):
+                p = referenced[0]
+                if safe_url(p.get('url')):
+                    answer['checkout'] = {'url':safe_url(p['url'])}
+                    answer['product_links'].append({'name':p['name'],'url':safe_url(p['url'])})
+        return answer
     if plan['mode'] == 'new' and shown and (any(a in actions for a in ('compare','recommend','describe')) or 'search' not in actions):
         # A mistaken 'new' action may not discard the reference set under comparison.
         plan['mode'] = 'refine'
@@ -281,32 +304,48 @@ def run(data) -> dict:
                 new_topic=(plan['mode']=='new'),
                 previously_shown=[str(p['site_id']) for p in shown])
 
-    if 'store_info' in actions:
-        return {'reply':'Умови доставки, оплати, гарантії та повернення потрібно звіряти з актуальними сторінками магазину «Розумні речі». Не називатиму непідтверджених умов.',
-                'products':[], 'state':state}
     if 'clarify' in actions and not any(a in actions for a in ('search','compare','describe','recommend')):
         measure('clarifications')
         return {'reply':plan['clarification'] or 'Що для вас найважливіше під час вибору товару?',
                 'products':[], 'state':state}
 
     response_parts = []
+    verified_links = []
+    if 'store_info' in actions:
+        reply, links = store_answer(message,plan['store_topics'])
+        response_parts.append(reply)
+        verified_links.extend(links)
+        measure('store_info')
     shown_new = []
     previous_actions = [x for x in actions if x in ('compare','recommend','describe')]
-    if previous_actions and state['product_ids'] and len(shown) != len(state['product_ids']):
+    use_current = bool(data.current_product and 'describe' in previous_actions and not ({'compare','recommend'} & set(previous_actions)) and
+        (plan['use_opened_product'] or re.search(r'на (?:цій|відкритій) сторінці|товар на сторінці|відкрит\w* товар',message.casefold())))
+    if previous_actions and not use_current and state['product_ids'] and len(shown) != len(state['product_ids']):
         return {'reply':'Одна з раніше показаних моделей більше не доступна. Уточніть, будь ласка, яку модель шукаємо, або підберімо нові варіанти.', 'products':[], 'state':state}
     if previous_actions:
-        referenced, ambiguity = resolve_references(plan,shown,message)
+        if use_current:
+            p = main.find_current_product(data.current_product)
+            referenced, ambiguity = ([p] if p else []), False
+            if p:
+                state['product_ids'] = [str(p['site_id'])]
+                # Previous search constraints may refer to a different product.
+                state['filters'] = {}
+                state['search_intent'] = str(p['name'])[:350]
+                filters = state['filters']
+        else:
+            referenced, ambiguity = resolve_references(plan,shown,message)
         if ambiguity:
             measure('clarifications')
             listed = '; '.join('%d — %s' % (i+1,p['name']) for i,p in enumerate(shown))
             return {'reply':'Ви згадали дві моделі, але раніше ми розглядали три. Які саме дві порівняти? '+listed,
                     'products':[],'state':state}
-        if not referenced and 'describe' in previous_actions and data.current_product:
+        if not referenced and not use_current and 'describe' in previous_actions and data.current_product:
             p = main.find_current_product(data.current_product)
             referenced = [p] if p else []
         if not referenced:
             return {'reply':'Уточніть, будь ласка, які саме моделі з показаних порівняти або оцінити.',
                     'products':[],'state':state}
+        verified_links.extend({'name':p['name'],'url':safe_url(p.get('url'))} for p in referenced if safe_url(p.get('url')))
         if 'compare' in previous_actions:
             measure('comparisons')
         if 'recommend' in previous_actions:
@@ -351,5 +390,5 @@ def run(data) -> dict:
     reply = '\n\n'.join(p for p in response_parts if p)
     if not reply:
         reply = plan['clarification'] or 'Уточніть, будь ласка, що саме хочете знайти або порівняти.'
-    return {'reply':reply[:1400], 'products':[main.render_product(p) for p in shown_new], 'state':state}
+    return {'reply':reply[:1400], 'products':[main.render_product(p) for p in shown_new], 'product_links':verified_links, 'state':state}
 
