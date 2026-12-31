@@ -11,7 +11,8 @@ import json
 import os
 import time
 
-from catalog_import_v8 import ORIGIN, fetch_snapshot, write_snapshot
+from catalog_import_v8 import fetch_snapshot, write_snapshot
+from rr_v7.store_profile import verify_database_identity
 from embedding_windows.embedding_client_v8 import INDEX_MODEL, embed, normalize_api_key
 
 INDEX_LOCK = 8331903  # session lock: direct PostgreSQL endpoint required
@@ -51,6 +52,7 @@ def plan_snapshot(items, existing):
 
 
 def preview(conn, items):
+    verify_database_identity(conn)
     with conn.cursor() as cur:
         cur.execute('SELECT site_id,content_hash,price,available,stock_quantity,product_status FROM public.catalog_products')
         return plan_snapshot(items, cur.fetchall())
@@ -61,6 +63,7 @@ def index_pending(conn, key, limit, rpm=60, *, sleep=time.sleep, clock=time.mono
     by limit even if a concurrent catalogue update invalidates the result."""
     if type(limit) is not int or not 1 <= limit <= 100 or type(rpm) is not int or not 1 <= rpm <= 60:
         raise ValueError('invalid index budget')
+    verify_database_identity(conn)
     with conn.cursor() as cur:
         cur.execute('SELECT pg_try_advisory_lock(%s)', (INDEX_LOCK,))
         if not cur.fetchone()[0]:
