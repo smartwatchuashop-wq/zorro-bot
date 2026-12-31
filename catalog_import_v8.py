@@ -12,7 +12,9 @@ import os
 import re
 from urllib.parse import urlsplit
 
-ORIGIN = 'https://rozumni-rechi.com.ua'
+from rr_v7.store_profile import PROFILE, verify_database_identity
+
+ORIGIN = PROFILE.origin
 MODEL_DIM = 768
 FIELDS = 'id,sku,name,type,status,catalog_visibility,price,stock_status,stock_quantity,manage_stock,permalink,categories,attributes,images,description,short_description,brands,date_modified_gmt'
 
@@ -24,16 +26,7 @@ def clean(value, limit=500):
 
 
 def trusted_url(value):
-    value = str(value or '')
-    try:
-        url = urlsplit(value)
-        if (url.scheme == 'https' and url.hostname == urlsplit(ORIGIN).hostname and
-            url.port in (None, 443) and not url.username and not url.password and
-            not any(ord(c) < 33 for c in value)):
-            return value
-    except ValueError:
-        pass
-    return None
+    return PROFILE.safe_url(value) or None
 
 
 def normalize_product(product):
@@ -136,12 +129,17 @@ def write_snapshot(conn,items,started_at):
     from psycopg.types.json import Jsonb
     if not items: raise ValueError('empty snapshot')
     with conn.transaction():
+        verify_database_identity(conn)
         with conn.cursor() as cur:
             cur.execute('SELECT pg_advisory_xact_lock(8331902)')
             cur.execute("SELECT products_seen,started_at FROM catalog_sync_runs WHERE source_code='woocommerce' AND status='success' ORDER BY started_at DESC LIMIT 1")
             old=cur.fetchone()
             # Initial imports may predate the run log. Protect the existing
             # published catalogue even on the first automated sync.
+            # Reject an accidentally reused database belonging to another shop.
+            cur.execute("SELECT DISTINCT url FROM catalog_products WHERE url IS NOT NULL AND url<>''")
+            if any(not PROFILE.safe_url(row[0]) for row in cur.fetchall()):
+                raise ValueError('catalog belongs to another shop; stop')
             cur.execute("SELECT site_id,content_hash FROM catalog_products WHERE product_status='publish'")
             guard_snapshot(items,cur.fetchall(),started_at,old)
             changed=0
