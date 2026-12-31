@@ -199,12 +199,40 @@ def _safe_fallback(action: str, products: list[dict], message: str, filters: dic
     return 'Підібрав доступні моделі під ваші вимоги. Їхні ціни й характеристики показані в картках нижче.'
 
 
+def _combined_fallback(products: list[dict], message: str, filters: dict, profile: dict) -> str:
+    """One catalog-grounded comparison and conditional recommendation, no extra model calls."""
+    from . import main
+    ordered = sorted(products, key=lambda p: float(p['price']))
+    rows = []
+    for p in products:
+        facts = main.facts_for_customer(p, filters, ['Функції','Матеріал ремінця','Скло'], 2)
+        # Keep one sentence per product, using complete short facts rather than
+        # cutting an attribute in the middle of a word.
+        cleaned = []
+        for fact in facts:
+            if len(fact.split(' — ',1)[-1]) >= 100:
+                boundary = fact.rfind(',')
+                if boundary > 24:
+                    fact = fact[:boundary] + ' тощо'
+                else:
+                    fact = fact.rsplit(' ',1)[0] + '…'
+            cleaned.append(fact)
+        rows.append(f"{p['name']} — {float(p['price']):g} ₴" + (': ' + '; '.join(cleaned) if cleaned else '') + '.')
+    low, high = ordered[0], ordered[-1]
+    if float(low['price']) < float(high['price']):
+        diff = float(high['price']) - float(low['price'])
+        rows.append(f"Якщо головне — економія, оберіть {low['name']}: він дешевший за {high['name']} на {diff:g} ₴. Якщо важливіші функції, варто орієнтуватися на наведені характеристики.")
+    else:
+        rows.append('Ціни однакові, тому раджу обирати за підтвердженими характеристиками, а не припускати, що одна модель краща за іншу.')
+    return '\n\n'.join(rows) + '\n\nЩо для вас важливіше: ціна чи конкретна функція?'
+
+
 def _respond(action: str, message: str, products: list[dict], filters: dict, profile: dict, history: list[dict]):
     from . import main
     purpose = {'search':'search', 'compare':'compare', 'recommend':'recommend', 'describe':'describe',
                'compare_recommend':'compare_and_recommend'}[action]
     return main.sales_reply(purpose, message, products, filters, history,
-            lambda: (_safe_fallback('compare',products,message,filters,profile)+'\n\n'+_safe_fallback('recommend',products,message,filters,profile)) if action=='compare_recommend' else _safe_fallback(action,products,message,filters,profile), profile)
+            lambda: _combined_fallback(products,message,filters,profile) if action=='compare_recommend' else _safe_fallback(action,products,message,filters,profile), profile)
 
 
 def run(data) -> dict:
