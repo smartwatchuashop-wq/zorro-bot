@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+from .store_profile import PROFILE
 from typing import Any
 
 from embedding_windows.embedding_client_v8 import INDEX_MODEL, embed, vector_literal
@@ -59,7 +60,7 @@ def make_queries(query, filters, vector=None):
     """Original V7 independent ranks, adapted to current source + index tables."""
     where,args=_sql_constraints(filters)
     # A typed specific supplier SKU must not fall through to arbitrary matches.
-    if re.fullmatch(r'(?i)BT-\d+',query):
+    if PROFILE.exact_sku(query):
         where+=' AND lower(p.sku)=lower(%s)';args=[*args,query]
     out={
       'exact': ('SELECT p.site_id FROM public.catalog_products p WHERE '+where+' AND lower(p.sku)=lower(%s) LIMIT 20',args+[query]),
@@ -84,7 +85,7 @@ def ranked_ids(query: str, filters:dict, semantic:bool=True):
     query=re.sub(r'\s+',' ',query).strip()[:470]
     if not query: return {}
     vector=None
-    if semantic and not re.fullmatch(r'(?i)BT-\d+',query) and not filters.get('sku'):
+    if semantic and not PROFILE.exact_sku(query) and not filters.get('sku'):
         try: vector=vector_literal(embed_text(query))
         except Exception as exc: LOG.warning('Query embedding unavailable: %s',type(exc).__name__)
     conn=connect_ro()
