@@ -130,6 +130,12 @@ class Parity(unittest.TestCase):
         self.assertFalse(grounded_answer.validate_response('Model 2 дешевший на 795 грн.',items,'Порівняй'))
         self.assertTrue(grounded_answer.validate_response('Товщина Model 1 — 19 мм, Model 2 — 16 мм. Model 2 дешевший на 200 грн.',items,'Порівняй'))
         self.assertFalse(grounded_answer.validate_response('Яку модель оберете? Який стиль потрібен?',items,'Порівняй'))
+    def test_specific_material_and_warranty_issuer(self):
+        p=prod(1,795,attrs={'Матеріал':'Метал','Матеріал корпусу':'Полікарбонат','Матеріал ремінця':'Сталь','Гарантія':'12 місяців'})
+        self.assertNotIn('Матеріал',grounded_answer._record(p)['attributes'])
+        self.assertFalse(grounded_answer.validate_response('Модель має металевий корпус.',[p],'Опиши модель'))
+        self.assertFalse(grounded_answer.validate_response('Гарантія від виробника діє 12 місяців.',[p],'Опиши модель'))
+        self.assertTrue(grounded_answer.validate_response('Корпус з полікарбонату. У каталозі зазначено гарантію 12 місяців.',[p],'Опиши модель'))
     def test_sql_current_schema_hash_and_filters(self):
         queries=hybrid_search.make_queries('Skmei',{'category':'Чоловічі годинники','min_price':100,'max_price':1500,'brand':'Skmei'},'[1]')
         for sql,args in queries.values():
