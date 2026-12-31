@@ -49,6 +49,15 @@ class Parity(unittest.TestCase):
     def test_compare_two_of_three_with_single_planner_id(self):
         r=run('Порівняй ці два',plan(['compare'],ids=['1']),shown=[prod(1),prod(2),prod(3)])
         self.assertIn('Які саме дві',r['reply'])
+    def test_combined_fallback_has_one_question_and_conditional_price_choice(self):
+        with patch.object(main,'gemini') as gemini:
+            reply=c._combined_fallback([prod(1,795),prod(2,595)],'Який кращий?',{}, {})
+        self.assertEqual(reply.count('?'),1)
+        self.assertIn('Model 1',reply)
+        self.assertIn('Model 2',reply)
+        self.assertIn('200 ₴',reply)
+        self.assertIn('Якщо головне — економія',reply)
+        gemini.assert_not_called()
     def test_compare_ambiguous(self):
         r=run('Порівняй ці дві',plan(['compare'],positions=[1,2]),shown=[prod(1),prod(2),prod(3)])
         self.assertIn('Які саме дві',r['reply'])
