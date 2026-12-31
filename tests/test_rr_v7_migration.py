@@ -32,6 +32,23 @@ class Parity(unittest.TestCase):
     def test_compare_and_recommend(self):
         r=run('Порівняй обидва і який кращий?',plan(['compare','recommend']),shown=[prod(1),prod(2)])
         self.assertEqual(r['reply'],'compare_and_recommend')
+    def test_compare_both_even_if_planner_picks_one(self):
+        for text in ('Порівняй їх і скажи, який кращий', 'Порівняй обидва', 'Який з них кращий?', 'Порівняй ці моделі'):
+            with self.subTest(text=text):
+                r=run(text,plan(['compare','recommend'],positions=[1]),shown=[prod(1),prod(2)])
+                self.assertEqual(r['reply'],'compare_and_recommend')
+                self.assertEqual(r['state']['product_ids'],['1','2'])
+    def test_compare_explicit_single_does_not_guess_second(self):
+        r=run('Порівняй перший з Casio',plan(['compare','recommend'],ids=['1']),shown=[prod(1),prod(2)])
+        self.assertIn('назвіть хоча б дві',r['reply'])
+    def test_compare_with_alternatives_keeps_prior_products(self):
+        r=run('Порівняй їх і покажи інші',dict(actions=['compare','search'],mode='new',positions=[1]),
+              shown=[prod(1),prod(2)],pool=[prod(1),prod(3)])
+        self.assertEqual(r['reply'],'compare\n\nsearch')
+        self.assertEqual(r['state']['product_ids'],['3'])
+    def test_compare_two_of_three_with_single_planner_id(self):
+        r=run('Порівняй ці два',plan(['compare'],ids=['1']),shown=[prod(1),prod(2),prod(3)])
+        self.assertIn('Які саме дві',r['reply'])
     def test_compare_ambiguous(self):
         r=run('Порівняй ці дві',plan(['compare'],positions=[1,2]),shown=[prod(1),prod(2),prod(3)])
         self.assertIn('Які саме дві',r['reply'])
