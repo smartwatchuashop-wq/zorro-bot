@@ -3,6 +3,9 @@
 <!-- Розумні речі AI v7: cards, clickable names, questions, 8-second invitation; iPhone mobile repair v5 preserved; GTM Custom HTML; document.write support OFF -->
 
 <script>
+/* RR_PROFILE_BEGIN */
+window.RR_V7_STORE_PROFILE = {"shop_id":"rozumni-rechi","name":"Розумні речі","origin":"https://rozumni-rechi.com.ua","kind":"watches","suggestions":["Чоловічі годинники до 2000 грн","Жіночі годинники","Смартгодинники з дзвінками","Дитячі годинники"],"theme":{"accent":"#7b2cbf","accent_end":"#a855f7","button":"#141414","accent_text":"#65249e"}};
+/* RR_PROFILE_END */
 window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
 </script>
 
@@ -24,7 +27,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
   display: flex;
   align-items: center;
   gap: 9px;
-  background: #141414;
+  background: var(--rr-button, #141414);
   color: white;
   border: 0;
   border-radius: 30px;
@@ -88,7 +91,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
   background: #f5eefb;
 }
 #rr-v7-chat-invite:focus-visible {
-  outline: 2px solid #7b2cbf;
+  outline: 2px solid var(--rr-accent, #7b2cbf);
   outline-offset: 3px;
 }
 @keyframes rr-v7-invite-enter {
@@ -106,7 +109,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
   width: 27px;
   height: 27px;
   background: linear-gradient(
-    135deg, #7b2cbf, #a855f7
+    135deg, var(--rr-accent, #7b2cbf), var(--rr-accent-end, #a855f7)
   );
   border-radius: 50%;
   color: white;
@@ -210,7 +213,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
 
 /* Verified product names are links in assistant text, not model-generated HTML. */
 .rr-v7-chat-inline-link {
-  color: #65249e;
+  color: var(--rr-accent-text, #65249e);
   text-decoration: underline;
   text-underline-offset: 2px;
   font-weight: bold;
@@ -245,7 +248,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
 }
 
 .rr-v7-chat-quick button:hover {
-  border-color: #7b2cbf;
+  border-color: var(--rr-accent, #7b2cbf);
 }
 
 .rr-v7-chat-cards {
@@ -337,7 +340,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
 .rr-v7-chat-card-actions button {
   border: 0;
   background: transparent;
-  color: #7b2cbf;
+  color: var(--rr-accent, #7b2cbf);
   padding: 3px 0;
   font-size: 13px;
   cursor: pointer;
@@ -377,13 +380,13 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
 }
 .rr-v7-chat-question:hover,
 .rr-v7-chat-question:focus-visible {
-  border-color: #7b2cbf;
+  border-color: var(--rr-accent, #7b2cbf);
   background: #f7f0ff;
 }
 .rr-v7-chat-more-questions {
   border: 0;
   background: transparent;
-  color: #7b2cbf;
+  color: var(--rr-accent, #7b2cbf);
   padding: 8px 0 0;
   font-size: 13px;
   font-weight: bold;
@@ -411,7 +414,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
 }
 
 #rr-v7-chat-input:focus {
-  border-color: #7b2cbf;
+  border-color: var(--rr-accent, #7b2cbf);
 }
 
 #rr-v7-chat-send {
@@ -420,7 +423,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
   height: 39px;
   border: 0;
   border-radius: 50%;
-  background: #141414;
+  background: var(--rr-button, #141414);
   color: white;
   font-size: 16px;
   cursor: pointer;
@@ -519,7 +522,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
 
   <button id="rr-v7-chat-toggle" type="button">
     <span class="rr-v7-ai-logo">✦</span>
-    Розумні речі AI
+    <span id="rr-v7-toggle-brand">Розумні речі AI</span>
   </button>
 
   <div id="rr-v7-chat-window">
@@ -529,7 +532,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
       <div class="rr-v7-chat-brand">
         <span class="rr-v7-ai-logo">✦</span>
         <div>
-          <strong>Розумні речі AI</strong>
+          <strong id="rr-v7-header-brand">Розумні речі AI</strong>
           <div class="rr-v7-chat-subtitle">
             Ваш консультант магазину
           </div>
@@ -612,6 +615,20 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
   var root = document.getElementById('rr-v7-chat-root');
 
   if (!root) return;
+  var profile = window.RR_V7_STORE_PROFILE;
+  if (!profile || profile.origin !== window.location.origin) {
+    root.style.display = 'none';
+    return;
+  }
+  var assistantName = profile.name + ' AI';
+  var theme = profile.theme || {};
+  var themeMap = {accent:'--rr-accent',accent_end:'--rr-accent-end',button:'--rr-button',accent_text:'--rr-accent-text'};
+  Object.keys(themeMap).forEach(function (key) {
+    if (/^#[0-9a-f]{6}$/i.test(theme[key] || '')) root.style.setProperty(themeMap[key], theme[key]);
+  });
+  document.getElementById('rr-v7-toggle-brand').textContent = assistantName;
+  document.getElementById('rr-v7-header-brand').textContent = assistantName;
+  document.getElementById('rr-v7-chat-invite').setAttribute('aria-label','Відкрити консультацію '+assistantName);
 
   if (root.getAttribute('data-initialized') === '1') {
     return;
@@ -798,7 +815,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
     var check = document.createElement('a');
     check.href = value;
     if (check.protocol !== 'https:' ||
-        !/^rozumni-rechi\.com\.ua$/i.test(check.hostname) ||
+        check.protocol + '//' + check.hostname !== profile.origin ||
         check.username || check.password ||
         (check.port && check.port !== '443')) return '';
     return check.href;
@@ -982,18 +999,18 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
       add('Який захист від води?', 'Який підтверджений захист від води у ' + n + '? Чи можна його мочити?');
     if (/розмір|діаметр|габарит|товщин|вага/.test(names))
       add('Який розмір?', 'Які розміри і вага товару ' + n + ' за характеристиками?');
-    if (/ремін|браслет|матеріал/.test(names))
+    if (profile.kind === 'watches' && /ремін|браслет|матеріал/.test(names))
       add('Який ремінець?', 'Який матеріал ремінця товару ' + n + '?');
     if (/заряд|батаре|акумул|автоном/.test(names))
       add('Як довго працює?', 'Яка підтверджена автономність товару ' + n + '?');
     if (/дзвін|розмов|bluetooth|sim|сім/.test(names))
       add('Чи можна телефонувати?', 'Чи підтримує товар ' + n + ' телефонні дзвінки?');
-    if (/механізм|кварц/.test(names))
+    if (profile.kind === 'watches' && /механізм|кварц/.test(names))
       add('Який механізм?', 'Який механізм у товару ' + n + '?');
-    if (/скло/.test(names))
+    if (profile.kind === 'watches' && /скло/.test(names))
       add('Яке скло?', 'Яке скло у товару ' + n + '?');
     add('У чому переваги?', 'Які переваги товару ' + n + ' можна підтвердити його характеристиками?');
-    add('Кому підійде?', 'Для кого або яких ситуацій підійде годинник ' + n + ' з огляду на підтверджені характеристики?');
+    add('Кому підійде?', 'Для кого або яких ситуацій підійде товар ' + n + ' з огляду на підтверджені характеристики?');
     add('З чим порівняти?', 'З якими схожими доступними моделями можна порівняти ' + n + '?');
     return items.slice(0, 6);
   }
@@ -1047,7 +1064,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
     var brand = create(
       'div',
       'rr-v7-chat-brand-name',
-      product.brand || 'Розумні речі'
+      product.brand || profile.name
     );
 
     info.appendChild(brand);
@@ -1224,7 +1241,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
 
   function showWelcome() {
     addBubble(
-      'Привіт! Я Розумні речі AI — консультант магазину «Розумні речі». ' +
+      'Привіт! Я ' + assistantName + ' — консультант магазину «' + profile.name + '». ' +
       'Допоможу підібрати модель, порівняти характеристики ' +
       'та знайти товар за вашим бюджетом.',
       false
@@ -1244,12 +1261,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
       'rr-v7-chat-quick'
     );
 
-    var suggestions = [
-      'Чоловічі годинники до 2000 грн',
-      'Жіночі годинники',
-      'Смартгодинники з дзвінками',
-      'Дитячі годинники'
-    ];
+    var suggestions = Array.isArray(profile.suggestions) ? profile.suggestions.slice(0,8) : [];
 
     suggestions.forEach(function (text) {
       var button = create(
@@ -1332,7 +1344,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
   // Сумісний з GTM: XMLHttpRequest замість async/await
 
   function request(path, payload, done) {
-    if (API !== 'https://rozumni-rechi.com.ua/wp-json/rr-v7/v1') {
+    if (API !== profile.origin + '/wp-json/rr-v7/v1') {
       done(new Error('Недоступний консультант'));
       return;
     }
@@ -1473,7 +1485,7 @@ window.RR_V7_API_BASE = window.location.origin + '/wp-json/rr-v7/v1';
           typeof data.reply !== 'string'
         ) {
           console.warn(
-            'Розумні речі AI:',
+            assistantName + ':',
             error || 'Неправильна відповідь'
           );
 
