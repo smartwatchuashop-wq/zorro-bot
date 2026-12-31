@@ -62,6 +62,8 @@ PLANNER = (
     'with a reason. If buyer says "which of those is better and why", choose BOTH compare and recommend. '
     'Never arbitrarily pick one model when buyer asks about two or three. '
     'Use ids / positions only for products that were previously shown. '
+    'When comparing both of the only two previously shown models, omit positions/ids or include BOTH. '
+    'For collective references such as them, both or these models, never select just one. '
     'If 3 were shown and user asks "these two" without identifying which two, ask clarification, do NOT guess. '
     'Do not ask for details user already supplied. When buyer changes a requirement, include filters_delta and profile_update. '
     'For "compass is not important" set indifferent, NOT avoid. For "without compass" set avoid. '
@@ -138,9 +140,17 @@ def resolve_references(plan: dict, shown: list[dict], message: str) -> tuple[lis
         mentioned = [p for p in shown if len(str(p.get('name') or '')) > 4
                      and str(p['name']).casefold() in message.casefold()]
         selected = mentioned or shown[:]
-    count_two = bool(re.search(r'\b(двох|дві|два|обидв[аі])\b', message.casefold()))
-    explicit_names = sum(bool(str(p.get('name') or '').casefold() in message.casefold()) for p in shown)
-    explicit_numbers = bool(re.search(r'\b(перш\w*|друг\w*|трет\w*|1\s*(?:і|та|&)\s*2|1\s*(?:і|та|&)\s*3|2\s*(?:і|та|&)\s*3)\b', message.casefold()))
+    words = message.casefold()
+    count_two = bool(re.search(r'\b(двох|дві|два|обидв[аі]|обох|обома)\b', words))
+    explicit_names = sum(bool(str(p.get('name') or '').strip() and str(p['name']).casefold() in words) for p in shown)
+    explicit_numbers = bool(re.search(r'\b(перш\w*|друг\w*|трет\w*|[123]\s*(?:і|та|&|з|зі|й|,|/|-)\s*[123])\b', words))
+    collective = count_two or bool(re.search(r'\b(їх|ними|них|обидві|обидва|між собою|ці моделі|ці годинники|ці товари|усі|всі|усіх|всіх)\b', words))
+    compare = 'compare' in plan['actions']
+    # A planner can mistakenly emit a single ID even when both displayed products
+    # are the only possible referents. Repair collective references without
+    # inventing IDs or widening an explicit reference to a different model.
+    if compare and len(shown) == 2 and collective and not explicit_names and not explicit_numbers:
+        selected = shown[:]
     # Gemini must not guess which two if three were offered and buyer gave no reference.
     ambiguous = (len(shown) > 2 and count_two and explicit_names < 2 and not explicit_numbers)
     return selected[:3], ambiguous
@@ -216,7 +226,7 @@ def run(data) -> dict:
         measure('planner_fallbacks')
         plan = _validated_plan(_fallback_plan(message, shown))
     actions = plan['actions']
-    if plan['mode'] == 'new' and not ('search' in actions or not shown):
+    if plan['mode'] == 'new' and shown and (any(a in actions for a in ('compare','recommend','describe')) or 'search' not in actions):
         # A mistaken 'new' action may not discard the reference set under comparison.
         plan['mode'] = 'refine'
     if plan['mode'] == 'new':
