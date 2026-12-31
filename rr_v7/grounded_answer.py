@@ -6,6 +6,7 @@ fall back to safe catalog-grounded summary.
 """
 import json
 import logging
+from .store_profile import PROFILE
 import re
 from typing import Callable
 from .buyer_profile import clean_profile, verified_absence
@@ -121,7 +122,7 @@ def natural_reply(gemini_func: Callable, model_parts_func: Callable,
                'history': history[-6:], 'verified_products': [_record(p) for p in products],
                'verified_price_differences': price_comparisons(products)}
     instructions = (
-        'You are the real sales consultant for the Ukrainian Rozumni Rechi online store. '
+        f"You are the real sales consultant for the Ukrainian {PROFILE.name} online store selling {PROFILE.niche}. "
         'Speak fluently, naturally, empathetically and helpfully IN UKRAINIAN, not like a list generator. '
         'Use recent conversation and filters.buyer_profile: goals, preferences, indifferent and avoided features. '
         'If a feature is merely unimportant, do not treat it as forbidden, and do not ask irrelevant styling questions. '
