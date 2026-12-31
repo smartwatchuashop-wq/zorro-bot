@@ -1,0 +1,41 @@
+{
+  "shop_id": "example-electronics",
+  "name": "Приклад магазину",
+  "origin": "https://example.com",
+  "niche": "електроніка та аксесуари",
+  "catalog_kind": "general",
+  "currency": "UAH",
+  "locale": "uk-UA",
+  "sku_prefixes": [
+    "EL",
+    "ACC"
+  ],
+  "categories": {
+    "powerbanks": "Павербанки",
+    "flashlights": "Ліхтарі"
+  },
+  "category_aliases": {
+    "powerbanks": [
+      "павербанк",
+      "павербанки",
+      "power bank"
+    ],
+    "flashlights": [
+      "ліхтар",
+      "ліхтарі"
+    ]
+  },
+  "quick_questions": [
+    "Порадь павербанк до 1500 грн",
+    "Покажи ліхтарі",
+    "Порівняй два товари"
+  ],
+  "faq": {},
+  "checkout_path": "",
+  "theme": {
+    "accent": "#155e75",
+    "accent_end": "#0891b2",
+    "button": "#0e3b4a",
+    "accent_text": "#155e75"
+  }
+}
