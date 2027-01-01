@@ -76,3 +76,37 @@ and available counts are reported per group. Unrecognized or missing prefixes
 are reported as unassigned, not discarded. Prefix groups are an import diagnostic,
 not confirmed supplier identity; missing products are reported in the global
 count. This grouping does not change the document format or embeddings.
+
+## Single scheduled job (automatic mode)
+- `python catalog_maintenance_v8.py --auto` previews the chosen mode.
+- `python catalog_maintenance_v8.py --auto --apply` updates data, never calls Gemini.
+- `python catalog_maintenance_v8.py --auto --apply --index-limit 10 --rpm 20`
+  additionally processes at most 10 pending embeddings per invocation. Keep this
+  budget off until authorized and tested. Unchanged products need no requests.
+- Run after the existing supplier-to-Woo synchronization. For an ordinary run,
+  fetch only IDs, SKUs, product types, prices and availability, not descriptions,
+  photos or attributes. Full snapshot instead when no successful full run exists,
+  the last full run is at least 24 hours old, or the lightweight snapshot detects
+  added/removed products, changed SKUs or changed product type. Full snapshot
+  guards still apply. One session lock covers all phases; both write paths share
+  the transaction lock. Content-only edits are picked up at the daily full run.
+- `--commercial-only` is a strict independent diagnostic/refresh mode: on any
+  identity change it reports that a full run is needed, and an explicit write
+  fails closed. This mode never changes search content or calls Gemini.
+- Commercial-only updates write ONLY price, available, stock_quantity and
+  updated_at in the existing rows, plus a source-coded successful run record.
+  It does not rewrite the indexed document or its hash. Both source types use
+  the same freshness check to reject older snapshots; full-run due calculation
+  uses only full-run timestamps. No Woo writes or supplier calls in either mode.
+
+2027-01-01 live read-only audit: 12 Woo REST pages, 1103 unique published IDs,
+1103 Neon published IDs, all IDs/SKUs/types matched. 1 price difference, 31 stock
+and availability differences (32 distinct affected rows); Woo eligible 780 vs
+Neon 761. Actual Python commercial planning on these snapshots returned
+32 changes, no new/missing IDs, no full fallback required. No DB or Woo data was
+written. Render staging has no maintenance secrets or cron service configured;
+its web-service credentials are kept separate. Dedicated restricted sync role
+and runtime access still require provisioning. Current Render cron documentation
+states a minimum $1/month per cron service, additional compute by usage; prefer
+existing Hostik scheduler if supported without additional cost. Do not activate
+paid infrastructure without approval.
