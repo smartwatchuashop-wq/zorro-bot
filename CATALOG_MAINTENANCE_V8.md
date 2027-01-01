@@ -69,3 +69,10 @@ busy is skipped, not queued again immediately.
 2027-01-01: refreshed read-only Neon check, 1103 published / 761 available /
 0 pending. Added preflight, full maintenance lock, read-only status and tests.
 The original production data and vectors were not written. No schedule enabled.
+
+Preview additionally breaks down the current snapshot by configured SKU prefix
+(e.g. BT, GE). New, changed-document, commercial-only, unchanged, published
+and available counts are reported per group. Unrecognized or missing prefixes
+are reported as unassigned, not discarded. Prefix groups are an import diagnostic,
+not confirmed supplier identity; missing products are reported in the global
+count. This grouping does not change the document format or embeddings.
