@@ -6,7 +6,7 @@ No customer/order data, no supplier fetch, no chat-server write privileges.
 """
 import argparse
 from contextlib import ExitStack, contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from hashlib import sha256
 import json
 import os
@@ -15,6 +15,7 @@ import time
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from catalog_import_v8 import fetch_snapshot, write_snapshot
+from catalog_commercial_v8 import commercial_preview, write_commercial
 from rr_v7.store_profile import PROFILE, verify_database_identity
 from embedding_windows.embedding_client_v8 import INDEX_MODEL, embed, normalize_api_key
 
@@ -159,7 +160,7 @@ def catalog_status(conn, index_conn):
     with conn.cursor() as cur:
         cur.execute("SELECT count(*),count(*) FILTER (WHERE available) FROM public.catalog_products WHERE product_status='publish'")
         published, available = cur.fetchone()
-        cur.execute("SELECT finished_at FROM public.catalog_sync_runs WHERE source_code='woocommerce' AND status='success' ORDER BY started_at DESC LIMIT 1")
+        cur.execute("SELECT finished_at FROM public.catalog_sync_runs WHERE source_code IN ('woocommerce','woocommerce-commercial') AND status='success' ORDER BY started_at DESC LIMIT 1")
         last = cur.fetchone()
     with index_conn.cursor() as cur:
         cur.execute('SELECT count(*) FROM public.catalog_products p WHERE ' + STALE, (INDEX_MODEL,))
@@ -168,10 +169,21 @@ def catalog_status(conn, index_conn):
                 last_success=last[0].isoformat() if last and last[0] else None)
 
 
-def run_maintenance(conn, fetch, *, apply=False, index_conn=None, key=None, limit=0, rpm=60):
+def full_sync_due(conn, now, interval_hours=24):
+    with conn.cursor() as cur:
+        cur.execute("SELECT finished_at FROM public.catalog_sync_runs WHERE source_code='woocommerce' AND status='success' ORDER BY started_at DESC LIMIT 1")
+        last=cur.fetchone()
+    return not last or not last[0] or now-last[0]>=timedelta(hours=interval_hours)
+
+
+def run_maintenance(conn, fetch, *, apply=False, index_conn=None, key=None, limit=0, rpm=60, commercial=False, auto_fetch=None):
     """Preflight both role connections, then serialize the entire write job."""
     if type(limit) is not int or not 0 <= limit <= 100 or type(rpm) is not int or not 1 <= rpm <= 60:
         raise ValueError('invalid maintenance budget')
+    if commercial and auto_fetch is not None:
+        raise ValueError('incompatible maintenance modes')
+    if commercial and limit:
+        raise ValueError('commercial refresh never calls the model')
     verify_database_identity(conn)
     if limit:
         if not apply or index_conn is None or not key:
@@ -184,10 +196,20 @@ def run_maintenance(conn, fetch, *, apply=False, index_conn=None, key=None, limi
             cur.fetchall()
     def run():
         started = datetime.now(timezone.utc)
-        items = fetch()
-        result = {'preview': preview(conn, items)}
+        commercial_run = commercial
+        if auto_fetch is not None and not full_sync_due(conn,started):
+            items = auto_fetch()
+            report = commercial_preview(conn,items)
+            if report['full_sync_required']:
+                items = fetch()
+            else:
+                commercial_run = True
+        else:
+            items = fetch()
+        result = {'mode': 'commercial' if commercial_run else 'full',
+                  'preview': commercial_preview(conn, items) if commercial_run else preview(conn, items)}
         if apply:
-            result['changed_rows'] = write_snapshot(conn, items, started)
+            result['changed_rows'] = write_commercial(conn, items, started) if commercial_run else write_snapshot(conn, items, started)
         if limit:
             result['index'] = index_pending(index_conn, key, limit, rpm)
         return result
@@ -204,11 +226,16 @@ def main():
     mode = p.add_mutually_exclusive_group()
     mode.add_argument('--apply', action='store_true')
     mode.add_argument('--status', action='store_true', help='Read DB status without supplier or model calls')
+    strategy=p.add_mutually_exclusive_group()
+    strategy.add_argument('--commercial-only', action='store_true', help='Fetch price/stock only; requires full sync when product identities change')
+    strategy.add_argument('--auto', action='store_true', help='Commercial refresh normally, full if due (24 h) or product identity changes')
     p.add_argument('--index-limit', type=int, default=0)
     p.add_argument('--rpm', type=int, default=60)
     args = p.parse_args()
     if not 0 <= args.index_limit <= 100 or not 1 <= args.rpm <= 60 or (args.index_limit and not args.apply):
         p.error('indexing requires --apply, max 100 requests, max 60 rpm')
+    if (args.commercial_only and (args.index_limit or args.status)) or (args.auto and args.status):
+        p.error('commercial-only is incompatible with indexing or status')
     try:
         sync_dsn = os.environ['RR_SYNC_DATABASE_URL']
         target = database_target(sync_dsn)
@@ -225,8 +252,9 @@ def main():
             auth = (os.environ['RR_WOO_CONSUMER_KEY'], os.environ['RR_WOO_CONSUMER_SECRET'])
             client = stack.enter_context(httpx.Client(auth=auth, timeout=httpx.Timeout(40, connect=10),
                           follow_redirects=False, headers={'User-Agent':'RRCatalogSync/1.0'}))
-            result = run_maintenance(conn, lambda: fetch_snapshot(client), apply=args.apply,
-                                     index_conn=index_conn, key=key, limit=args.index_limit, rpm=args.rpm)
+            result = run_maintenance(conn, lambda: fetch_snapshot(client, commercial=args.commercial_only), apply=args.apply,
+                                     index_conn=index_conn, key=key, limit=args.index_limit, rpm=args.rpm, commercial=args.commercial_only,
+                                     auto_fetch=(lambda: fetch_snapshot(client, commercial=True)) if args.auto else None)
             print('Maintenance:', json.dumps(result), flush=True)
     except Exception as exc:
         print('Maintenance stopped safely:', type(exc).__name__, flush=True)
