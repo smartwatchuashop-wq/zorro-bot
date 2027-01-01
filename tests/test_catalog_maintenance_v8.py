@@ -28,6 +28,18 @@ class MaintenanceTest(unittest.TestCase):
         result = plan_snapshot([normalize_product(raw), normalize_product(item(3))], existing)
         self.assertEqual((result['new'],result['changed_content'],result['missing']), (1,1,1))
 
+    def test_supplier_groups_include_new_and_unassigned_without_changing_hashes(self):
+        first=normalize_product(item())
+        raw=item(2); raw['sku']='GE-X82'; second=normalize_product(raw)
+        raw=item(3); raw['sku']='UNKNOWN-1'; third=normalize_product(raw)
+        before=[(first['site_id'],first['content_hash'],first['price'],first['available'],first['stock_quantity'],first['product_status'])]
+        result=plan_snapshot([first,second,third],before,prefixes=['BT','GE'])
+        self.assertEqual(result['sku_groups']['BT']['unchanged'],1)
+        self.assertEqual(result['sku_groups']['GE']['new'],1)
+        self.assertEqual(result['sku_groups']['unassigned']['new'],1)
+        self.assertEqual(sum(g['published'] for g in result['sku_groups'].values()),3)
+        self.assertEqual(result['changed_content'],0)
+
     def test_mass_content_drift_and_replacement_blocked(self):
         now=datetime.now(timezone.utc)
         before=[(str(i),'a') for i in range(100)]
