@@ -16,6 +16,7 @@ from rr_v7.store_profile import PROFILE, verify_database_identity
 
 ORIGIN = PROFILE.origin
 MODEL_DIM = 768
+COMMERCIAL_FIELDS = 'id,sku,type,status,catalog_visibility,price,stock_status,stock_quantity'
 FIELDS = 'id,sku,name,type,status,catalog_visibility,price,stock_status,stock_quantity,manage_stock,permalink,categories,attributes,images,description,short_description,brands,date_modified_gmt'
 
 
@@ -29,15 +30,11 @@ def trusted_url(value):
     return PROFILE.safe_url(value) or None
 
 
-def normalize_product(product):
+def normalize_commercial(product):
     if type(product.get('id')) is not int or product['id'] <= 0:
         raise ValueError('invalid Woo product ID')
     if product.get('status') != 'publish':
         raise ValueError('expected published product')
-    name = clean(product.get('name'), 300)
-    url = trusted_url(product.get('permalink'))
-    if not name or not url:
-        raise ValueError('missing name or trusted product URL')
     raw_price = product.get('price')
     price = None if raw_price in (None, '') else Decimal(str(raw_price))
     if price is not None and (not price.is_finite() or price < 0 or price >= 10**12 or price != price.quantize(Decimal('.01'))):
@@ -56,6 +53,18 @@ def normalize_product(product):
     # Variations and external products need a dedicated purchase/availability adapter.
     available = (kind == 'simple' and visibility != 'hidden' and stock_status == 'instock'
                  and price is not None and price > 0 and (stock is None or stock > 0))
+    sku = clean(product.get('sku'), 120) or None
+    return dict(site_id=str(product['id']), sku=sku, product_type=kind,
+                product_status='publish',price=price,available=available,stock_quantity=stock)
+
+
+def normalize_product(product):
+    commercial = normalize_commercial(product)
+    name = clean(product.get('name'), 300)
+    url = trusted_url(product.get('permalink'))
+    if not name or not url:
+        raise ValueError('missing name or trusted product URL')
+    price, available, stock, kind = (commercial[k] for k in ('price','available','stock_quantity','product_type'))
     categories = list(dict.fromkeys(clean(c.get('name'), 150) for c in product.get('categories', []) if clean(c.get('name'))))
     attributes = {}
     for a in product.get('attributes', [])[:100]:
@@ -76,10 +85,10 @@ def normalize_product(product):
     return dict(site_id=str(product['id']),sku=sku,name=name,vendor=brand,category=categories[0] if categories else '',categories=sorted(categories),description=description,attributes=attributes,price=price,currency='UAH',available=available,stock_quantity=stock,product_status='publish',product_type=kind,url=url,image=next((u for i in product.get('images',[]) if (u:=trusted_url(i.get('src')))),None),source_modified_at=modified,search_document=doc,content_hash=hashlib.sha256(doc.encode()).hexdigest())
 
 
-def fetch_snapshot(client, max_pages=300, per_page=100):
+def fetch_snapshot(client, max_pages=300, per_page=100, *, commercial=False):
     items, skus, expected = {}, set(), None
     for page in range(1, max_pages+1):
-        reply=client.get(ORIGIN+'/wp-json/wc/v3/products',params={'per_page':per_page,'page':page,'status':'publish','orderby':'id','order':'asc','_fields':FIELDS})
+        reply=client.get(ORIGIN+'/wp-json/wc/v3/products',params={'per_page':per_page,'page':page,'status':'publish','orderby':'id','order':'asc','_fields':COMMERCIAL_FIELDS if commercial else FIELDS})
         reply.raise_for_status()
         raw=reply.json()
         if not isinstance(raw,list):
@@ -91,7 +100,7 @@ def fetch_snapshot(client, max_pages=300, per_page=100):
         if expected!=(total,pages) or len(raw)!=min(per_page,total-(page-1)*per_page):
             raise ValueError('incomplete or changed Woo catalog')
         for product in raw:
-            row=normalize_product(product)
+            row=normalize_commercial(product) if commercial else normalize_product(product)
             if row['site_id'] in items or (row['sku'] and row['sku'].casefold() in skus):
                 raise ValueError('duplicate Woo ID or SKU')
             items[row['site_id']]=row
@@ -132,7 +141,7 @@ def write_snapshot(conn,items,started_at):
         verify_database_identity(conn)
         with conn.cursor() as cur:
             cur.execute('SELECT pg_advisory_xact_lock(8331902)')
-            cur.execute("SELECT products_seen,started_at FROM catalog_sync_runs WHERE source_code='woocommerce' AND status='success' ORDER BY started_at DESC LIMIT 1")
+            cur.execute("SELECT products_seen,started_at FROM catalog_sync_runs WHERE source_code IN ('woocommerce','woocommerce-commercial') AND status='success' ORDER BY started_at DESC LIMIT 1")
             old=cur.fetchone()
             # Initial imports may predate the run log. Protect the existing
             # published catalogue even on the first automated sync.
