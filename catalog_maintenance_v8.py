@@ -5,16 +5,20 @@ Default: read-only preview. Explicit --apply updates the catalogue; explicit
 No customer/order data, no supplier fetch, no chat-server write privileges.
 """
 import argparse
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import os
+import re
 import time
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 from catalog_import_v8 import fetch_snapshot, write_snapshot
 from rr_v7.store_profile import verify_database_identity
 from embedding_windows.embedding_client_v8 import INDEX_MODEL, embed, normalize_api_key
 
+MAINTENANCE_LOCK = 8331904  # covers fetch, transaction and index stage
 INDEX_LOCK = 8331903  # session lock: direct PostgreSQL endpoint required
 STALE = """p.product_status='publish' AND p.search_document IS NOT NULL
  AND p.content_hash IS NOT NULL AND NOT EXISTS (
@@ -93,35 +97,122 @@ def index_pending(conn, key, limit, rpm=60, *, sleep=time.sleep, clock=time.mono
     return {'busy': False, 'attempted': attempted, 'saved': saved}
 
 
+def database_target(dsn):
+    """Accept only explicit direct, TLS-verified PostgreSQL URLs.
+
+    Reject connection parameters that override the parsed endpoint. The two
+    runtime roles must target the exact same database, not a separate branch.
+    Do not log credentials or DSNs.
+    """
+    try:
+        url = urlsplit(dsn)
+        options = parse_qsl(url.query, keep_blank_values=True, strict_parsing=True)
+        params = dict(options)
+        db = unquote(url.path[1:])
+        if (url.scheme not in ('postgresql', 'postgres') or not url.hostname
+                or not url.username or not url.password or not db
+                or not re.fullmatch(r'[a-z0-9.-]+',url.hostname)
+                or any(ord(c)<33 or ord(c)==127 for c in db)
+                or '/' in db or url.fragment or ',' in url.netloc.split('@')[-1]
+                or '-pooler.' in url.hostname or len(options) != len(params)
+                or not set(params) <= {'sslmode', 'sslrootcert', 'channel_binding'}
+                or params.get('sslmode') != 'verify-full'):
+            raise ValueError('invalid maintenance database target')
+        return (url.hostname, url.port or 5432, db)
+    except (TypeError, ValueError, UnicodeError):
+        raise ValueError('explicit direct TLS-verified maintenance database URL required') from None
+
+
+@contextmanager
+def maintenance_lock(conn):
+    """A duplicate scheduled run exits before even fetching Woo pages."""
+    with conn.cursor() as cur:
+        cur.execute('SELECT pg_try_advisory_lock(%s)', (MAINTENANCE_LOCK,))
+        acquired = cur.fetchone()[0]
+    try:
+        yield acquired
+    finally:
+        if acquired:
+            with conn.cursor() as cur:
+                cur.execute('SELECT pg_advisory_unlock(%s)', (MAINTENANCE_LOCK,))
+
+
+def catalog_status(conn, index_conn):
+    """Read only: no Woo/Gemini calls, no keys required for either service."""
+    verify_database_identity(conn)
+    verify_database_identity(index_conn)
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*),count(*) FILTER (WHERE available) FROM public.catalog_products WHERE product_status='publish'")
+        published, available = cur.fetchone()
+        cur.execute("SELECT finished_at FROM public.catalog_sync_runs WHERE source_code='woocommerce' AND status='success' ORDER BY started_at DESC LIMIT 1")
+        last = cur.fetchone()
+    with index_conn.cursor() as cur:
+        cur.execute('SELECT count(*) FROM public.catalog_products p WHERE ' + STALE, (INDEX_MODEL,))
+        pending = cur.fetchone()[0]
+    return dict(published=published, available=available, pending=pending,
+                last_success=last[0].isoformat() if last and last[0] else None)
+
+
+def run_maintenance(conn, fetch, *, apply=False, index_conn=None, key=None, limit=0, rpm=60):
+    """Preflight both role connections, then serialize the entire write job."""
+    if type(limit) is not int or not 0 <= limit <= 100 or type(rpm) is not int or not 1 <= rpm <= 60:
+        raise ValueError('invalid maintenance budget')
+    verify_database_identity(conn)
+    if limit:
+        if not apply or index_conn is None or not key:
+            raise ValueError('index requires explicit write and index credentials')
+        verify_database_identity(index_conn)
+        # Check index read access before syncing; write errors are still
+        # possible and are reported as a failed maintenance invocation.
+        with index_conn.cursor() as cur:
+            cur.execute(FETCH, (INDEX_MODEL, 1))
+            cur.fetchall()
+    def run():
+        started = datetime.now(timezone.utc)
+        items = fetch()
+        result = {'preview': preview(conn, items)}
+        if apply:
+            result['changed_rows'] = write_snapshot(conn, items, started)
+        if limit:
+            result['index'] = index_pending(index_conn, key, limit, rpm)
+        return result
+    if not apply:
+        return run()
+    with maintenance_lock(conn) as acquired:
+        return run() if acquired else {'busy': True}
+
+
 def main():
     import httpx
     import psycopg
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--apply', action='store_true')
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument('--apply', action='store_true')
+    mode.add_argument('--status', action='store_true', help='Read DB status without supplier or model calls')
     p.add_argument('--index-limit', type=int, default=0)
     p.add_argument('--rpm', type=int, default=60)
     args = p.parse_args()
     if not 0 <= args.index_limit <= 100 or not 1 <= args.rpm <= 60 or (args.index_limit and not args.apply):
         p.error('indexing requires --apply, max 100 requests, max 60 rpm')
-    started = datetime.now(timezone.utc)
     try:
-        # Validate secrets before the write; never print a DSN or exception body.
+        sync_dsn = os.environ['RR_SYNC_DATABASE_URL']
+        target = database_target(sync_dsn)
         key = normalize_api_key(os.environ['RR_GEMINI_API_KEY']) if args.index_limit else None
-        index_dsn = os.environ['RR_INDEX_DATABASE_URL'] if args.index_limit else None
-        # Session lock cannot work reliably through transaction pooling.
-        if index_dsn and '-pooler.' in index_dsn:
-            raise ValueError('direct index endpoint required')
-        auth = (os.environ['RR_WOO_CONSUMER_KEY'], os.environ['RR_WOO_CONSUMER_SECRET'])
-        with httpx.Client(auth=auth, timeout=httpx.Timeout(40, connect=10),
-                          follow_redirects=False, headers={'User-Agent':'RozumniRechiCatalogSync/1.0'}) as client:
-            items = fetch_snapshot(client)
-        with psycopg.connect(os.environ['RR_SYNC_DATABASE_URL'], connect_timeout=10, autocommit=True) as conn:
-            print('Preview:', json.dumps(preview(conn, items)), flush=True)
-            if args.apply:
-                print('Catalogue updated rows:', write_snapshot(conn, items, started), flush=True)
-        if args.index_limit:
-            with psycopg.connect(index_dsn, connect_timeout=10, autocommit=True) as conn:
-                print('Index:', json.dumps(index_pending(conn, key, args.index_limit, args.rpm)), flush=True)
+        index_dsn = os.environ['RR_INDEX_DATABASE_URL'] if args.index_limit or args.status else None
+        if index_dsn and database_target(index_dsn) != target:
+            raise ValueError('sync and index must target same database')
+        with ExitStack() as stack:
+            conn = stack.enter_context(psycopg.connect(sync_dsn, connect_timeout=10, autocommit=True))
+            index_conn = stack.enter_context(psycopg.connect(index_dsn, connect_timeout=10, autocommit=True)) if index_dsn else None
+            if args.status:
+                print('Status:', json.dumps(catalog_status(conn, index_conn)), flush=True)
+                return
+            auth = (os.environ['RR_WOO_CONSUMER_KEY'], os.environ['RR_WOO_CONSUMER_SECRET'])
+            client = stack.enter_context(httpx.Client(auth=auth, timeout=httpx.Timeout(40, connect=10),
+                          follow_redirects=False, headers={'User-Agent':'RRCatalogSync/1.0'}))
+            result = run_maintenance(conn, lambda: fetch_snapshot(client), apply=args.apply,
+                                     index_conn=index_conn, key=key, limit=args.index_limit, rpm=args.rpm)
+            print('Maintenance:', json.dumps(result), flush=True)
     except Exception as exc:
         print('Maintenance stopped safely:', type(exc).__name__, flush=True)
         raise SystemExit(1) from None
