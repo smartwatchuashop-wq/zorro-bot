@@ -15,7 +15,7 @@ import time
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from catalog_import_v8 import fetch_snapshot, write_snapshot
-from rr_v7.store_profile import verify_database_identity
+from rr_v7.store_profile import PROFILE, verify_database_identity
 from embedding_windows.embedding_client_v8 import INDEX_MODEL, embed, normalize_api_key
 
 MAINTENANCE_LOCK = 8331904  # covers fetch, transaction and index stage
@@ -36,21 +36,36 @@ WRITE = """INSERT INTO public.product_search(site_id,embedding_model,document,co
  OR product_search.embedding IS NULL"""
 
 
-def plan_snapshot(items, existing):
+def sku_group(sku, prefixes=None):
+    """An operational grouping, not a verified supplier attribution."""
+    configured = set(PROFILE.sku_prefixes if prefixes is None else prefixes)
+    prefix, sep, suffix = str(sku or '').partition('-')
+    return prefix.upper() if sep and suffix and prefix.upper() in configured else 'unassigned'
+
+
+def plan_snapshot(items, existing, *, prefixes=None):
     """Count catalogue and embedding changes, not just rows whose timestamps changed."""
     before = {str(row[0]): row[1:] for row in existing}
     result = dict(published=len(items), new=0, changed_content=0, commercial_only=0,
-                  unchanged=0, missing=0)
+                  unchanged=0, missing=0, sku_groups={})
     for p in items:
+        group = result['sku_groups'].setdefault(sku_group(p.get('sku'), prefixes),
+                    dict(published=0, available=0, new=0, changed_content=0, commercial_only=0, unchanged=0))
+        group['published'] += 1
+        group['available'] += int(p['available'])
         old = before.pop(p['site_id'], None)
         if old is None:
             result['new'] += 1
+            group['new'] += 1
         elif old[0] != p['content_hash']:
             result['changed_content'] += 1
+            group['changed_content'] += 1
         elif tuple(old[1:]) != (p['price'], p['available'], p['stock_quantity'], p['product_status']):
             result['commercial_only'] += 1
+            group['commercial_only'] += 1
         else:
             result['unchanged'] += 1
+            group['unchanged'] += 1
     result['missing'] = sum(row[-1] == 'publish' for row in before.values())
     return result
 
