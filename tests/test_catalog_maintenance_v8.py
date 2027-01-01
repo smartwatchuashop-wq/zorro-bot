@@ -1,9 +1,9 @@
 import hashlib
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 from catalog_import_v8 import normalize_product, guard_snapshot
 from datetime import datetime, timezone
-from catalog_maintenance_v8 import plan_snapshot, index_pending, INDEX_MODEL, FETCH, WRITE
+from catalog_maintenance_v8 import plan_snapshot, index_pending, INDEX_MODEL, FETCH, WRITE, database_target, run_maintenance, MAINTENANCE_LOCK, catalog_status
 from test_catalog_import_v8 import item
 
 
@@ -81,6 +81,69 @@ class MaintenanceTest(unittest.TestCase):
         conn,_=self.connection([])
         with self.assertRaises(ValueError):index_pending(conn,'key',101)
         embed.assert_not_called()
+
+    def test_direct_verified_database_target(self):
+        url='postgresql://sync:password@ep-test.example.net/catalog?sslmode=verify-full'
+        self.assertEqual(database_target(url), ('ep-test.example.net',5432,'catalog'))
+        self.assertEqual(database_target(url.replace('sync:password','index:other')),database_target(url))
+        self.assertNotEqual(database_target(url.replace('/catalog?','/other?')),database_target(url))
+        for bad in (url.replace('verify-full','require'),url.replace('ep-test','ep-test-pooler'),
+                    url+'&host=another.example.net',url+'&dbname=another',url+'&sslmode=disable',
+                    url.replace('ep-test.example.net','a.example.net,b.example.net'),
+                    url.replace('postgresql','https')):
+            with self.subTest(bad=bad),self.assertRaises(ValueError): database_target(bad)
+
+    @patch('catalog_maintenance_v8.write_snapshot')
+    def test_duplicate_maintenance_does_not_fetch_or_write(self, write):
+        conn,cur=self.connection([],locked=False)
+        fetch=Mock()
+        self.assertEqual(run_maintenance(conn,fetch,apply=True),{'busy':True})
+        cur.execute.assert_called_once_with('SELECT pg_try_advisory_lock(%s)',(MAINTENANCE_LOCK,))
+        fetch.assert_not_called()
+        write.assert_not_called()
+
+    @patch('catalog_maintenance_v8.write_snapshot')
+    def test_failed_fetch_unlocks_and_never_writes(self, write):
+        conn,cur=self.connection([])
+        with self.assertRaises(ValueError):
+            run_maintenance(conn,Mock(side_effect=ValueError('bad page')),apply=True)
+        cur.execute.assert_any_call('SELECT pg_advisory_unlock(%s)',(MAINTENANCE_LOCK,))
+        write.assert_not_called()
+
+    @patch('catalog_maintenance_v8.index_pending')
+    @patch('catalog_maintenance_v8.write_snapshot')
+    def test_bad_index_connection_stops_before_woo_or_write(self,write,index):
+        conn,_=self.connection([])
+        index_conn,index_cur=self.connection([])
+        index_cur.execute.side_effect=RuntimeError('no read permission')
+        fetch=Mock()
+        with self.assertRaises(RuntimeError):
+            run_maintenance(conn,fetch,apply=True,index_conn=index_conn,key='key',limit=3)
+        fetch.assert_not_called();write.assert_not_called();index.assert_not_called()
+
+    @patch('catalog_maintenance_v8.index_pending')
+    @patch('catalog_maintenance_v8.write_snapshot', return_value=1)
+    def test_preview_writes_nothing_and_apply_uses_bounded_index(self,write,index):
+        conn,cur=self.connection([])
+        idx,_=self.connection([])
+        fetch=Mock(return_value=[normalize_product(item())])
+        preview=run_maintenance(conn,fetch)
+        self.assertEqual(preview['preview']['new'],1)
+        write.assert_not_called();index.assert_not_called()
+        self.assertFalse(any('advisory' in str(x) for x in cur.execute.call_args_list))
+        result=run_maintenance(conn,fetch,apply=True,index_conn=idx,key='key',limit=3,rpm=20)
+        self.assertEqual(result['changed_rows'],1)
+        index.assert_called_once_with(idx,'key',3,20)
+        cur.execute.assert_any_call('SELECT pg_advisory_unlock(%s)',(MAINTENANCE_LOCK,))
+
+    def test_database_status_uses_only_database_reads(self):
+        conn,cur=self.connection([])
+        idx,idxcur=self.connection([])
+        now=datetime.now(timezone.utc)
+        cur.fetchone.side_effect=[(1103,761),(now,)]
+        idxcur.fetchone.return_value=(0,)
+        self.assertEqual(catalog_status(conn,idx),dict(published=1103,available=761,pending=0,last_success=now.isoformat()))
+        self.assertTrue(all(call.args[0].startswith('SELECT') for call in cur.execute.call_args_list+idxcur.execute.call_args_list))
 
 
 if __name__=='__main__':
