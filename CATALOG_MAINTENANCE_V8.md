@@ -110,3 +110,35 @@ and runtime access still require provisioning. Current Render cron documentation
 states a minimum $1/month per cron service, additional compute by usage; prefer
 existing Hostik scheduler if supported without additional cost. Do not activate
 paid infrastructure without approval.
+
+## HOSTiQ / Linux scheduler adapter
+
+Use Python 3.12, a dedicated virtualenv and an application directory outside
+public_html. Install only httpx and psycopg[binary] from the maintenance
+requirements. In a private interactive terminal, use
+`python maintenance_runner_v8.py setup` to store the two restricted DB URLs
+and Woo read-only credentials; the Gemini key can be left blank until paid
+indexing is approved. Set a validated RR_STORE_PROFILE_JSON before setup for
+a non-default merchant. The existing configuration is never overwritten.
+The adapter stores the configuration under the user's home in
+.rr-catalog-maintenance/credentials.json with directory/file modes 0700/0600.
+Use a separate OS account per client (or separate deployments); the file
+contains secrets accessible to processes running as that same account.
+Never place it in a public site directory or copy it to a repository.
+Do not use owner credentials. Credential provisioning remains separate.
+
+Run status and preview manually first:
+- `python maintenance_runner_v8.py status`
+- `python maintenance_runner_v8.py preview`
+
+Only after a successful staging and read-only production validation, use
+`python maintenance_runner_v8.py apply` (zero Gemini requests). An explicit
+`--index-limit 10` enables the bounded incremental model calls at 20 rpm.
+For cron, use absolute interpreter and script paths, and a private log
+destination with log rotation. No cron is created by this adapter.
+
+HOSTiQ account diagnostic 2027-01-01: Python 3.12.16 available, Gemini
+HTTPS reachable (HTTP 404 on root, no authentication/model call), Neon
+direct TCP port 5432 times out over IPv4; shared hosting support confirmed
+outbound restriction by default, exception referred to technical department.
+No changes to hosting, data or scheduled jobs made.
